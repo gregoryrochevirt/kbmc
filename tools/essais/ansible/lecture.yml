@@ -1,0 +1,32 @@
+# Lecture d'une BMC simulée avec des modules Ansible réels (community.general et dellemc.openmanage).
+# ansible-playbook -e bmc=192.0.2.21 -e bmc_user=root -e bmc_password=... lecture.yml
+- name: Inventaire Redfish d'une BMC simulée
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: community.general.redfish_info (système, gestionnaire, média virtuel)
+      community.general.redfish_info:
+        category: Systems
+        command: GetSystemInventory,GetBootOverride,GetVirtualMedia,GetNicInventory,GetCpuInventory,GetDiskInventory,GetBiosAttributes
+        baseuri: "{{ bmc }}"
+        username: "{{ bmc_user }}"
+        password: "{{ bmc_password }}"
+        validate_certs: false
+      register: ri
+    - name: Résumé
+      ansible.builtin.debug:
+        msg:
+          modele: "{{ ri.redfish_facts.system.entries[0][1].Model }}"
+          alimentation: "{{ ri.redfish_facts.system.entries[0][1].PowerState }}"
+          demarrage: "{{ ri.redfish_facts.boot_override.entries[0][1] }}"
+    - name: dellemc.openmanage.idrac_system_info
+      dellemc.openmanage.idrac_system_info:
+        idrac_ip: "{{ bmc.split(':')[0] }}"
+        idrac_port: "{{ (bmc.split(':') + ['443'])[1] | int }}"
+        idrac_user: "{{ bmc_user }}"
+        idrac_password: "{{ bmc_password }}"
+        validate_certs: false
+      register: si
+    - name: Résumé OpenManage
+      ansible.builtin.debug:
+        msg: "{{ si.system_info.System }}"

@@ -1,0 +1,90 @@
+# Installation d'un OS par média virtuel sur une BMC simulée iLO, avec des modules Ansible réels :
+#   hpe.ilo.ilo_power (état POST), hpe.ilo.ilo_boot (ordre de démarrage UEFI),
+#   community.general.redfish_command (insertion par le Manager, démarrage unique sur CD, redémarrage),
+#   community.general.redfish_info (relecture).
+# hpe.ilo 1.0.41 importe module_utils.redfish_utils de community.general, renommé _redfish_utils dans les versions
+# récentes : le lancer avec une community.general 11.x en tête de ANSIBLE_COLLECTIONS_PATH. Ses modules lisent les
+# URI terminées par « / » d'iLO 5 (Systems/1/ + « bios/ ») : à utiliser contre une BMC simulée iLO 5.
+# ansible-playbook -e bmc=192.0.2.31 -e bmc_user=Administrator -e bmc_password=... -e iso=http://serveur/image.iso hpe.yml
+- name: Installation par média virtuel (iLO)
+  hosts: localhost
+  gather_facts: false
+  vars:
+    rf: &rf
+      baseuri: "{{ bmc }}"
+      username: "{{ bmc_user }}"
+      password: "{{ bmc_password }}"
+  tasks:
+    - name: État POST du serveur (hpe.ilo.ilo_power)
+      hpe.ilo.ilo_power:
+        <<: *rf
+        category: Systems
+        command: GetServerPostState
+      register: post
+    - name: Ordre de démarrage UEFI (hpe.ilo.ilo_boot)
+      hpe.ilo.ilo_boot:
+        <<: *rf
+        category: Systems
+        command: GetBootSettings
+      register: boot
+    - name: Éjection du CD virtuel (community.general)
+      community.general.redfish_command:
+        <<: *rf
+        validate_certs: false
+        category: Manager
+        command: VirtualMediaEject
+        resource_id: "1"
+        virtual_media:
+          image_url: "{{ iso }}"
+      failed_when: false
+    - name: Insertion de l'image dans le CD virtuel (community.general, VirtualMedia du Manager)
+      community.general.redfish_command:
+        <<: *rf
+        validate_certs: false
+        category: Manager
+        command: VirtualMediaInsert
+        resource_id: "1"
+        virtual_media:
+          image_url: "{{ iso }}"
+          media_types: [CD, DVD]
+    - name: Démarrage unique sur le CD virtuel (community.general)
+      community.general.redfish_command:
+        <<: *rf
+        validate_certs: false
+        category: Systems
+        command: SetOneTimeBoot
+        bootdevice: Cd
+    - name: Redémarrage (community.general)
+      community.general.redfish_command:
+        <<: *rf
+        validate_certs: false
+        category: Systems
+        command: PowerForceRestart
+    - name: Relecture du démarrage forcé (community.general.redfish_info)
+      community.general.redfish_info:
+        <<: *rf
+        validate_certs: false
+        category: Systems
+        command: GetBootOverride
+      register: ri
+    - name: Relecture des médias virtuels (community.general.redfish_info)
+      community.general.redfish_info:
+        <<: *rf
+        validate_certs: false
+        category: Manager
+        command: GetVirtualMedia
+      register: rm
+    - name: État POST pendant le démarrage (hpe.ilo.ilo_power)
+      hpe.ilo.ilo_power:
+        <<: *rf
+        category: Systems
+        command: GetServerPostState
+      register: post2
+    - name: État
+      ansible.builtin.debug:
+        msg:
+          post_avant: "{{ post.ilo_power.GetServerPostState.server_poststate }}"
+          post_apres: "{{ post2.ilo_power.GetServerPostState.server_poststate }}"
+          sources: "{{ boot.ilo_boot.GetBootSettings.msg.BootSources | map(attribute='StructuredBootString') | list }}"
+          override: "{{ ri.redfish_facts.boot_override.entries }}"
+          media: "{{ rm.redfish_facts.virtual_media.entries }}"

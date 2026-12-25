@@ -1,0 +1,52 @@
+# Installation d'un OS par média virtuel avec des modules Ansible réels :
+#   community.general.redfish_command (éjection, insertion, démarrage unique sur CD, redémarrage)
+#   dellemc.openmanage.idrac_virtual_media (insertion par le module Dell), relecture par redfish_info.
+# ansible-playbook -e bmc=192.0.2.21 -e bmc_user=root -e bmc_password=... -e iso=http://serveur/image.iso installation.yml
+- name: Installation par média virtuel (Redfish)
+  hosts: localhost
+  gather_facts: false
+  vars:
+    rf: &rf
+      baseuri: "{{ bmc }}"
+      username: "{{ bmc_user }}"
+      password: "{{ bmc_password }}"
+      validate_certs: false
+  tasks:
+    - name: Éjection des médias (community.general, VirtualMedia sous Systems à partir d'iDRAC 9 6.x)
+      community.general.redfish_command:
+        <<: *rf
+        category: Systems
+        command: VirtualMediaEjectAll
+    - name: Insertion de l'image par le module Dell (dellemc.openmanage.idrac_virtual_media)
+      dellemc.openmanage.idrac_virtual_media:
+        idrac_ip: "{{ bmc.split(':')[0] }}"
+        idrac_port: "{{ (bmc.split(':') + ['443'])[1] | int }}"
+        idrac_user: "{{ bmc_user }}"
+        idrac_password: "{{ bmc_password }}"
+        validate_certs: false
+        virtual_media:
+          - insert: true
+            image: "{{ iso }}"
+      register: vm
+    - name: Démarrage unique sur le CD virtuel (community.general)
+      community.general.redfish_command:
+        <<: *rf
+        category: Systems
+        command: SetOneTimeBoot
+        bootdevice: Cd
+    - name: Redémarrage (community.general)
+      community.general.redfish_command:
+        <<: *rf
+        category: Systems
+        command: PowerForceRestart
+    - name: Relecture (community.general.redfish_info)
+      community.general.redfish_info:
+        <<: *rf
+        category: Systems
+        command: GetBootOverride,GetVirtualMedia
+      register: ri
+    - name: État
+      ansible.builtin.debug:
+        msg:
+          demarrage: "{{ ri.redfish_facts.boot_override.entries[0][1].BootSourceOverrideTarget }}/{{ ri.redfish_facts.boot_override.entries[0][1].BootSourceOverrideEnabled }}"
+          media: "{{ ri.redfish_facts.virtual_media.entries[0][1] | map(attribute='Image') | list }}"

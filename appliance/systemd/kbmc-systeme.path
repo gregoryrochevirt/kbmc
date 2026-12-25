@@ -1,0 +1,8 @@
+[Unit]
+Description=kbmc : demande d'application du réseau, du nom et du fuseau horaire
+
+[Path]
+PathChanged=/var/lib/kbmc/systeme.demande
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtual Console — kbmc</title>
+<script src="/static/commun/theme.js"></script>
+<link rel="icon" href="/favicon.ico" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/commun/console.js"></script>
+</head>
+<body class="console">
+<div class="bandeau" role="note"><strong data-brut>Simulateur kbmc</strong> <span id="bandeau-txt"></span> <span id="bandeau-vm" data-brut></span></div>
+<div class="console-barre" id="barre"></div>
+<div id="ecran"></div>
+<dialog id="dlg-map"><form method="dialog"><h2 id="dlg-map-t">Map CD/DVD</h2>
+  <label for="fichier">Image file (.iso, .img) from this computer</label><input type="file" id="fichier" accept=".iso,.img">
+  <div class="barre-prog"><div id="prog"></div></div><p id="prog-t" class="attente"></p>
+  <div class="actions"><button value="ok" id="b-map-ok">Map Device</button><button class="second" value="annuler">Close</button></div></form></dialog>
+<dialog id="dlg-url"><form method="dialog"><h2>Virtual media URL</h2>
+  <label for="url">Image URL (http://, https://, nfs://, //server/share/…)</label><input id="url" size="60">
+  <div class="actions"><button value="ok" id="b-url-ok">Insert Media</button><button class="second" value="annuler">Close</button></div></form></dialog>
+</body>
+</html>

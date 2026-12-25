@@ -1,0 +1,7 @@
+[Unit]
+Description=kbmc : applique réseau, nom d'hôte, fuseau horaire et NTP de la configuration
+
+[Service]
+Type=oneshot
+Environment=PYTHONPATH=/opt/kbmc KBMC_DATA=/var/lib/kbmc
+ExecStart=/usr/bin/python3 -m kbmc firstboot --reseau

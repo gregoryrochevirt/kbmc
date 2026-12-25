@@ -1,0 +1,59 @@
+# Installation d'un OS par média virtuel sur une BMC simulée XClarity Controller, avec des modules Ansible réels :
+#   community.general.xcc_redfish_command (VirtualMediaEject / VirtualMediaInsert sur les membres EXT du Manager),
+#   community.general.redfish_command (démarrage unique sur CD, redémarrage), community.general.redfish_info.
+# ansible-playbook -e bmc=192.0.2.41 -e bmc_user=USERID -e bmc_password=... -e iso=http://serveur/image.iso xcc.yml
+- name: Installation par média virtuel (XCC)
+  hosts: localhost
+  gather_facts: false
+  vars:
+    rf: &rf
+      baseuri: "{{ bmc }}"
+      username: "{{ bmc_user }}"
+      password: "{{ bmc_password }}"
+      validate_certs: false
+  tasks:
+    - name: Éjection (community.general.xcc_redfish_command)
+      community.general.xcc_redfish_command:
+        <<: *rf
+        category: Manager
+        command: VirtualMediaEject
+        virtual_media:
+          image_url: "{{ iso }}"
+      failed_when: false
+    - name: Insertion de l'image (community.general.xcc_redfish_command)
+      community.general.xcc_redfish_command:
+        <<: *rf
+        category: Manager
+        command: VirtualMediaInsert
+        virtual_media:
+          image_url: "{{ iso }}"
+          media_types: [CD, DVD]
+    - name: Lecture du Manager (community.general.xcc_redfish_command GetResource)
+      community.general.xcc_redfish_command:
+        <<: *rf
+        category: Raw
+        command: GetResource
+        resource_uri: /redfish/v1/Managers/1/VirtualMedia/EXT1
+      register: ext1
+    - name: Démarrage unique sur le CD virtuel (community.general)
+      community.general.redfish_command:
+        <<: *rf
+        category: Systems
+        command: SetOneTimeBoot
+        bootdevice: Cd
+    - name: Redémarrage (community.general)
+      community.general.redfish_command:
+        <<: *rf
+        category: Systems
+        command: PowerForceRestart
+    - name: Relecture (community.general.redfish_info)
+      community.general.redfish_info:
+        <<: *rf
+        category: Systems
+        command: GetBootOverride
+      register: ri
+    - name: État
+      ansible.builtin.debug:
+        msg:
+          ext1: "{{ ext1.redfish_facts.data | default(ext1) }}"
+          override: "{{ ri.redfish_facts.boot_override }}"

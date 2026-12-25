@@ -1,0 +1,5 @@
+/* kbmc — interface compatible XClarity Controller : styles communs des BMC simulées et accent propre à kbmc. */
+@import url("/static/commun/bmc-base.css");
+:root { --acc: #b23a48; }
+:root[data-theme="sombre"] { --acc: #f07a86; }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] { --acc: #f07a86; } }

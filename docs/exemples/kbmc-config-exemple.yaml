@@ -1,0 +1,70 @@
+# Fichier de configuration unique de kbmc (format kbmc-config, version 1).
+# Lu au premier démarrage de l'OVA (propriété OVF kbmc.config ou kbmc.config_url), ou appliqué depuis
+# l'interface d'administration (Configuration > Fichier de configuration : export, aperçu des différences,
+# application) et l'API (GET/POST /api/config). Schéma : docs/kbmc-config.schema.json.
+# Les secrets (mots de passe vCenter et des comptes BMC, clés des certificats, TOTP) ne figurent jamais en clair :
+# ils sont absents, ou chiffrés dans « secrets » par une phrase de passe (scrypt puis AES-256-GCM).
+format: kbmc-config
+version: 1
+meta:
+  comment: Banc de formation - deux serveurs PowerEdge simulés
+system:
+  hostname: kbmc-01
+  timezone: Europe/Paris
+  ntp: [pool.ntp.org]
+  language: fr
+network:
+  admin:
+    mode: static
+    address: 192.0.2.10/24
+    gateway: 192.0.2.254
+    dns: [192.0.2.53]
+    search: [lab.example]
+  oob:
+    vlan: null          # IP des BMC sur la carte d'administration ; un numéro de VLAN crée une sous-interface
+admin:
+  username: admin
+  password_hash: null   # « kbmc hash-password » ; vide : mot de passe défini à la première connexion (console)
+hypervisors:
+  - id: vc1
+    type: vsphere
+    address: vcenter.lab.example
+    port: 443
+    username: kbmc@vsphere.local
+    thumbprint: "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+    scope:
+      name_prefix: srv-     # seules les VM dont le nom commence ainsi peuvent être liées
+      hosts: [esxi-01.lab.example]
+      datacenters: [Lab]
+    media_datastore: datastore1
+    media_folder: kbmc-media
+bmcs:
+  - id: srv-01
+    solution: idrac9
+    model: PowerEdge R650
+    firmware: 7.10.70.00
+    bios_version: 1.14.1
+    license: enterprise
+    service_tag: 7KX4Q2B
+    vm: {hypervisor: vc1, name: srv-01}
+    network: {address: 192.0.2.21/24, gateway: 192.0.2.254, hostname: srv-01-idrac}
+    certificate: {mode: self-signed}
+    accounts:
+      - {slot: 2, username: root, role: Administrator}
+      - {slot: 3, username: lecture, role: ReadOnly, ipmi: false}
+    services: {https: true, redfish: true, ssh: true, ipmi_lan: true}
+    sol_port: 50021
+  - id: srv-02
+    solution: idrac9
+    model: PowerEdge R760
+    firmware: 7.10.70.00
+    bios_version: 2.3.5
+    license: datacenter
+    service_tag: 9MW2T5C
+    vm: {hypervisor: vc1, name: srv-02}
+    network: {address: 192.0.2.22/24, gateway: 192.0.2.254, hostname: srv-02-idrac}
+    accounts:
+      - {slot: 2, username: root, role: Administrator}
+options:
+  unimplemented_log: true
+  request_log_days: 14

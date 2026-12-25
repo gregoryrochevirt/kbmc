@@ -1,0 +1,5 @@
+/* kbmc — interface compatible IMM2 : styles communs des BMC simulées et accent propre à kbmc. */
+@import url("/static/commun/bmc-base.css");
+:root { --acc: #5a54a8; }
+:root[data-theme="sombre"] { --acc: #a29cf0; }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] { --acc: #a29cf0; } }

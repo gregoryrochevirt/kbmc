@@ -1,0 +1,33 @@
+[Unit]
+Description=kbmc (administration HTTPS et BMC simulées : web, Redfish, SSH racadm, IPMI)
+After=network-online.target kbmc-firstboot.service
+Wants=network-online.target
+Requires=kbmc-firstboot.service
+OnFailure=kbmc-echec.service
+
+[Service]
+User=kbmc
+Group=kbmc
+Environment=PYTHONPATH=/opt/kbmc KBMC_DATA=/var/lib/kbmc KBMC_NOVNC=/usr/share/kbmc/novnc
+ExecStart=/usr/bin/python3 -m kbmc serve
+# 443/22/623 sur les IP dédiées ; CAP_NET_ADMIN pour poser ces IP (alias) sur la carte hors bande,
+# CAP_NET_RAW pour ping / arping (vérification qu'une IP est libre, annonce ARP gratuite)
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/kbmc
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

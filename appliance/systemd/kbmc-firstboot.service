@@ -1,0 +1,15 @@
+[Unit]
+Description=kbmc : premier démarrage (propriétés OVF, fichier de configuration, réseau)
+After=open-vm-tools.service systemd-networkd.service
+Wants=open-vm-tools.service
+Before=kbmc.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=PYTHONPATH=/opt/kbmc KBMC_DATA=/var/lib/kbmc
+ExecStart=/usr/bin/python3 -m kbmc firstboot
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

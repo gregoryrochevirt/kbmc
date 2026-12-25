@@ -1,0 +1,6 @@
+[Unit]
+Description=kbmc : affiche sur la console de la VM la cause d'un arrêt du service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '{ echo "kbmc - le service est arrete en erreur ; dernieres lignes du journal :"; journalctl -u kbmc -n 6 -o cat --no-pager | cut -c1-150; echo; } > /etc/issue.d/kbmc-erreur.issue'

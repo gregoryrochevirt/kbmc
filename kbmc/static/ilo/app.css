@@ -1,0 +1,5 @@
+/* kbmc — interface compatible iLO : styles communs des BMC simulées et accent propre à kbmc. */
+@import url("/static/commun/bmc-base.css");
+:root { --acc: #1f7a5c; }
+:root[data-theme="sombre"] { --acc: #4cc79a; }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] { --acc: #4cc79a; } }

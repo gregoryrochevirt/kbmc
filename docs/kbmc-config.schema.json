@@ -1,0 +1,828 @@
+{
+  "$defs": {
+    "Admin": {
+      "additionalProperties": false,
+      "properties": {
+        "username": {
+          "default": "admin",
+          "pattern": "^[a-z][a-z0-9_-]{2,31}$",
+          "title": "Username",
+          "type": "string"
+        },
+        "password_hash": {
+          "anyOf": [
+            {
+              "pattern": "^scrypt\\$15\\$8\\$1\\$[A-Za-z0-9+/]{22}==\\$[A-Za-z0-9+/]{43}=$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Hash"
+        }
+      },
+      "title": "Admin",
+      "type": "object"
+    },
+    "AdminNet": {
+      "additionalProperties": false,
+      "properties": {
+        "interface": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9.]{1,14}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interface"
+        },
+        "mode": {
+          "default": "dhcp",
+          "enum": [
+            "dhcp",
+            "static"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "address": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "kbmc-ipv4-iface"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Address"
+        },
+        "gateway": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "kbmc-ipv4"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gateway"
+        },
+        "dns": {
+          "items": {
+            "type": "string",
+            "format": "kbmc-ipv4"
+          },
+          "maxItems": 4,
+          "title": "Dns",
+          "type": "array"
+        },
+        "search": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Search",
+          "type": "array"
+        }
+      },
+      "title": "AdminNet",
+      "type": "object"
+    },
+    "Bmc": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]{0,30}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "solution": {
+          "default": "idrac9",
+          "enum": [
+            "idrac8",
+            "idrac9",
+            "idrac10",
+            "ilo5",
+            "ilo6",
+            "ilo7",
+            "xcc",
+            "xcc2",
+            "imm2"
+          ],
+          "title": "Solution",
+          "type": "string"
+        },
+        "model": {
+          "default": "PowerEdge R650",
+          "title": "Model",
+          "type": "string"
+        },
+        "firmware": {
+          "default": "7.10.70.00",
+          "pattern": "^[0-9]{1,2}\\.[0-9]{2}(\\.[0-9]{2}){0,2}$",
+          "title": "Firmware",
+          "type": "string"
+        },
+        "bios_version": {
+          "default": "1.14.1",
+          "pattern": "^[A-Z0-9 v.]{3,16}$",
+          "title": "Bios Version",
+          "type": "string"
+        },
+        "license": {
+          "default": "enterprise",
+          "enum": [
+            "basic",
+            "express",
+            "enterprise",
+            "datacenter",
+            "standard",
+            "advanced",
+            "advanced-premium",
+            "platinum"
+          ],
+          "title": "License",
+          "type": "string"
+        },
+        "service_tag": {
+          "pattern": "^[0-9A-Z]{7,10}$",
+          "title": "Service Tag",
+          "type": "string"
+        },
+        "vm": {
+          "$ref": "#/$defs/BmcVm"
+        },
+        "network": {
+          "$ref": "#/$defs/BmcNetwork"
+        },
+        "certificate": {
+          "$ref": "#/$defs/BmcCertificate"
+        },
+        "accounts": {
+          "items": {
+            "$ref": "#/$defs/BmcAccount"
+          },
+          "maxItems": 15,
+          "minItems": 1,
+          "title": "Accounts",
+          "type": "array"
+        },
+        "services": {
+          "$ref": "#/$defs/BmcServices"
+        },
+        "sol_port": {
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "minimum": 1024,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sol Port"
+        }
+      },
+      "required": [
+        "id",
+        "service_tag",
+        "vm",
+        "network",
+        "accounts"
+      ],
+      "title": "Bmc",
+      "type": "object"
+    },
+    "BmcAccount": {
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "maximum": 16,
+          "minimum": 1,
+          "title": "Slot",
+          "type": "integer"
+        },
+        "username": {
+          "pattern": "^[A-Za-z0-9_.-]{1,39}$",
+          "title": "Username",
+          "type": "string"
+        },
+        "role": {
+          "default": "Administrator",
+          "enum": [
+            "Administrator",
+            "Operator",
+            "ReadOnly",
+            "None"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "ipmi": {
+          "default": true,
+          "title": "Ipmi",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "slot",
+        "username"
+      ],
+      "title": "BmcAccount",
+      "type": "object"
+    },
+    "BmcCertificate": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "default": "self-signed",
+          "enum": [
+            "self-signed",
+            "imported"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "pem": {
+          "anyOf": [
+            {
+              "maxLength": 20000,
+              "pattern": "^-----BEGIN CERTIFICATE-----\\n[A-Za-z0-9+/=\\n]+-----END CERTIFICATE-----\\n?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pem"
+        }
+      },
+      "title": "BmcCertificate",
+      "type": "object"
+    },
+    "BmcNetwork": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "title": "Address",
+          "type": "string",
+          "format": "kbmc-ipv4-iface"
+        },
+        "gateway": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "kbmc-ipv4"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gateway"
+        },
+        "hostname": {
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "title": "Hostname",
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "hostname"
+      ],
+      "title": "BmcNetwork",
+      "type": "object"
+    },
+    "BmcServices": {
+      "additionalProperties": false,
+      "properties": {
+        "https": {
+          "default": true,
+          "title": "Https",
+          "type": "boolean"
+        },
+        "redfish": {
+          "default": true,
+          "title": "Redfish",
+          "type": "boolean"
+        },
+        "ssh": {
+          "default": true,
+          "title": "Ssh",
+          "type": "boolean"
+        },
+        "ipmi_lan": {
+          "default": true,
+          "title": "Ipmi Lan",
+          "type": "boolean"
+        },
+        "https_port": {
+          "default": 443,
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Https Port",
+          "type": "integer"
+        },
+        "ssh_port": {
+          "default": 22,
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Ssh Port",
+          "type": "integer"
+        },
+        "ipmi_port": {
+          "default": 623,
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Ipmi Port",
+          "type": "integer"
+        }
+      },
+      "title": "BmcServices",
+      "type": "object"
+    },
+    "BmcVm": {
+      "additionalProperties": false,
+      "properties": {
+        "hypervisor": {
+          "pattern": "^[a-z][a-z0-9-]{0,30}$",
+          "title": "Hypervisor",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[A-Za-z0-9 _.()-]{1,80}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "moid": {
+          "anyOf": [
+            {
+              "pattern": "^vm-[0-9]{1,10}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Moid"
+        }
+      },
+      "required": [
+        "hypervisor",
+        "name"
+      ],
+      "title": "BmcVm",
+      "type": "object"
+    },
+    "EncryptedSecrets": {
+      "additionalProperties": false,
+      "properties": {
+        "kdf": {
+          "const": "scrypt-n15-r8-p1",
+          "default": "scrypt-n15-r8-p1",
+          "title": "Kdf",
+          "type": "string"
+        },
+        "cipher": {
+          "const": "AES-256-GCM",
+          "default": "AES-256-GCM",
+          "title": "Cipher",
+          "type": "string"
+        },
+        "salt": {
+          "maxLength": 24,
+          "minLength": 24,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+          "title": "Salt",
+          "type": "string"
+        },
+        "nonce": {
+          "maxLength": 16,
+          "minLength": 16,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+          "title": "Nonce",
+          "type": "string"
+        },
+        "ct": {
+          "maxLength": 4000000,
+          "minLength": 24,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+          "title": "Ct",
+          "type": "string"
+        }
+      },
+      "required": [
+        "salt",
+        "nonce",
+        "ct"
+      ],
+      "title": "EncryptedSecrets",
+      "type": "object"
+    },
+    "Hypervisor": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]{0,30}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "vsphere",
+          "default": "vsphere",
+          "title": "Type",
+          "type": "string"
+        },
+        "address": {
+          "pattern": "^[A-Za-z0-9]([a-z0-9-]{0,62})(\\.[A-Za-z0-9]([a-z0-9-]{0,62}))*$",
+          "title": "Address",
+          "type": "string"
+        },
+        "port": {
+          "default": 443,
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "username": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Username",
+          "type": "string"
+        },
+        "thumbprint": {
+          "pattern": "^([0-9A-F]{2}:){31}[0-9A-F]{2}$",
+          "title": "Thumbprint",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "media_datastore": {
+          "maxLength": 253,
+          "minLength": 1,
+          "title": "Media Datastore",
+          "type": "string"
+        },
+        "media_folder": {
+          "default": "kbmc-media",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+          "title": "Media Folder",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "address",
+        "username",
+        "thumbprint",
+        "media_datastore"
+      ],
+      "title": "Hypervisor",
+      "type": "object"
+    },
+    "LocalUser": {
+      "additionalProperties": false,
+      "description": "Compte local supplémentaire de l'interface d'administration (le compte « admin » est toujours administrateur).",
+      "properties": {
+        "username": {
+          "pattern": "^[a-z][a-z0-9_-]{2,31}$",
+          "title": "Username",
+          "type": "string"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "admin",
+            "viewer"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "password_hash": {
+          "anyOf": [
+            {
+              "pattern": "^scrypt\\$15\\$8\\$1\\$[A-Za-z0-9+/]{22}==\\$[A-Za-z0-9+/]{43}=$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Hash"
+        }
+      },
+      "required": [
+        "username"
+      ],
+      "title": "LocalUser",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "created": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created"
+        },
+        "source_host": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Host"
+        },
+        "kbmc_version": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kbmc Version"
+        },
+        "generator": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Generator"
+        },
+        "comment": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comment"
+        }
+      },
+      "title": "Meta",
+      "type": "object"
+    },
+    "Network": {
+      "additionalProperties": false,
+      "properties": {
+        "admin": {
+          "$ref": "#/$defs/AdminNet"
+        },
+        "oob": {
+          "$ref": "#/$defs/OobNet"
+        }
+      },
+      "title": "Network",
+      "type": "object"
+    },
+    "OobNet": {
+      "additionalProperties": false,
+      "description": "Réseau hors bande des BMC : alias IP sur une carte (la carte d'administration par défaut).",
+      "properties": {
+        "interface": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9.]{1,14}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interface"
+        },
+        "vlan": {
+          "anyOf": [
+            {
+              "maximum": 4094,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vlan"
+        }
+      },
+      "title": "OobNet",
+      "type": "object"
+    },
+    "Options": {
+      "additionalProperties": false,
+      "properties": {
+        "unimplemented_log": {
+          "default": true,
+          "title": "Unimplemented Log",
+          "type": "boolean"
+        },
+        "request_log_days": {
+          "default": 14,
+          "maximum": 365,
+          "minimum": 1,
+          "title": "Request Log Days",
+          "type": "integer"
+        }
+      },
+      "title": "Options",
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "description": "Périmètre autorisé : kbmc refuse toute VM qui n'y est pas.",
+      "properties": {
+        "name_prefix": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Name Prefix",
+          "type": "string"
+        },
+        "hosts": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Hosts",
+          "type": "array"
+        },
+        "datacenters": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Datacenters",
+          "type": "array"
+        }
+      },
+      "title": "Scope",
+      "type": "object"
+    },
+    "System": {
+      "additionalProperties": false,
+      "properties": {
+        "hostname": {
+          "default": "kbmc",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "title": "Hostname",
+          "type": "string"
+        },
+        "timezone": {
+          "default": "Europe/Paris",
+          "pattern": "^[A-Za-z]+(?:/[A-Za-z0-9_+-]+){0,2}$",
+          "title": "Timezone",
+          "type": "string"
+        },
+        "ntp": {
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9.-]{0,250})$"
+          },
+          "maxItems": 8,
+          "title": "Ntp",
+          "type": "array"
+        },
+        "language": {
+          "default": "fr",
+          "enum": [
+            "fr",
+            "en"
+          ],
+          "title": "Language",
+          "type": "string"
+        }
+      },
+      "title": "System",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Fichier de configuration kbmc (version 1). Règles de champ : motifs et « format » kbmc-* (voir kbmc/configfile.py) ; règles de cohérence : kbmc/configfile.py.",
+  "properties": {
+    "format": {
+      "const": "kbmc-config",
+      "default": "kbmc-config",
+      "title": "Format",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "meta": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Meta"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "system": {
+      "$ref": "#/$defs/System"
+    },
+    "network": {
+      "$ref": "#/$defs/Network"
+    },
+    "admin": {
+      "$ref": "#/$defs/Admin"
+    },
+    "users": {
+      "items": {
+        "$ref": "#/$defs/LocalUser"
+      },
+      "maxItems": 32,
+      "title": "Users",
+      "type": "array"
+    },
+    "hypervisors": {
+      "items": {
+        "$ref": "#/$defs/Hypervisor"
+      },
+      "maxItems": 32,
+      "title": "Hypervisors",
+      "type": "array"
+    },
+    "bmcs": {
+      "items": {
+        "$ref": "#/$defs/Bmc"
+      },
+      "maxItems": 256,
+      "title": "Bmcs",
+      "type": "array"
+    },
+    "options": {
+      "$ref": "#/$defs/Options"
+    },
+    "secrets": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EncryptedSecrets"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "title": "kbmc-config",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/gregoryrochevirt/kbmc/blob/main/docs/kbmc-config.schema.json"
+}

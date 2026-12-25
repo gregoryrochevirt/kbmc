@@ -1,0 +1,7 @@
+.local/
+__pycache__/
+*.pyc
+/build/
+/dist/*.ova
+/dist/SHA256SUMS
+/LAB.md
