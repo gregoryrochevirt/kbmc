@@ -12,6 +12,22 @@ scripts, vendor command-line tools) without hardware.
 Lenovo XCC / XCC2 / IMM2**–compatible. The study lists the hypervisors planned next (Proxmox VE, KVM/libvirt,
 XCP-ng, Hyper-V).
 
+## Screenshots
+
+Taken from a demo instance with sample data (light and dark themes, English and French interface). Product names
+describe compatibility only; the reproduced interfaces carry a permanent "kbmc simulator" banner.
+
+| | |
+|---|---|
+| ![Dashboard](docs/screenshots/admin-dashboard-dark-en.png) | ![New BMC](docs/screenshots/admin-new-bmc-light-en.png) |
+| **Appliance dashboard**: every simulated BMC with its dedicated IP, linked VM, power state, licence and listeners (HTTPS, SSH, IPMI). | **New BMC wizard**: pick the VM of the hypervisor inventory that will play the physical server. |
+| ![iDRAC 9 dashboard](docs/screenshots/idrac9-dashboard-light-en.png) | ![iDRAC 9 storage](docs/screenshots/idrac9-storage-dark-fr.png) |
+| **iDRAC 9-compatible interface**: health, system information and live console preview of the linked VM. | **iDRAC 9-compatible interface** (French UI): physical disks built from the VM's real disks. |
+| ![iLO 6 overview](docs/screenshots/ilo6-information-dark-en.png) | ![XCC2 home](docs/screenshots/xcc2-home-light-en.png) |
+| **iLO 6-compatible interface**: overview, status and integrated remote console. | **XClarity Controller 2-compatible interface**: health summary, system information and console preview. |
+| ![Ports](docs/screenshots/admin-ports-dark-en.png) | ![About](docs/screenshots/admin-about-light-fr.png) |
+| **Ports**: firewall ports of the appliance and live listing of the listening sockets. | **About** (French UI): version, authors, licence and source code archive. |
+
 ## What a simulated BMC offers (0.2.0)
 
 | Family | Web interface (HTTPS 443) | Redfish (HTTPS 443) | SSH (22) | IPMI over LAN (623/udp) |
