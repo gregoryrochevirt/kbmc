@@ -1,5 +1,77 @@
 # Changelog
 
+## 0.4.1 — 2026-12-26 — Release of the application backup
+
+- First published release of the application backup (`.kbak`) and of the Ports page in the common format described
+  under 0.4.0 below; 0.4.0 was tagged but never distributed.
+- Unit test of the NFS destination: the sample server address is now a documentation address (RFC 5737).
+
+## 0.4.0 — 2026-12-26 — Application backup (.kbak) and Ports page in the common format
+
+### Application backup
+
+- New **Administration › Application backup** page (French "Sauvegarde de l'application"), light and dark, French
+  and English. The backup file is **not** the configuration file: the configuration (`kbmc-config`) describes chosen
+  settings; the backup puts the appliance back exactly as it was.
+- **`.kbak` v1 file** (format common to the project's apps, module `kbmc/appbackup.py`):
+  `kbmc-<host>-<YYYYMMDD-HHMMSS>-v<version>.kbak`, magic `KBAK1`, readable one-line JSON header (app, version,
+  created, host, SHA-256 of the archive, scrypt and AES-256-GCM parameters), tar + zstd archive encrypted with
+  AES-256-GCM (scrypt key N=2^15, r=8, p=1, header as associated data), `manifest.json` with size and SHA-256 of every
+  item under `data/`.
+- **Content** (`kbmc/sauvegarde.py`): `kbmc.db` copied hot with the SQLite backup API (sessions and pending enrolment
+  steps removed from the copy), `master.key`, `tls/` (administration HTTPS certificate and key, certificate and key of
+  each BMC), `ssh/` (SSH host keys of the BMCs), `enroll-code` when present. Not saved: media cache images (on the
+  datastore; the index is kept and marked "not local" when the image is missing), update archives.
+- **Restore**: app, version (≤ installed) and integrity checks, restored database and master key opened before
+  anything is touched, **automatic backup of the current state**, BMC listeners stopped (dedicated IPs removed),
+  files and database put back, database migrations, configuration reloaded, listeners started again with the restored
+  dedicated IPs, certificates and SSH keys, admin network and host name re-applied by root, service restarted when the
+  administration certificate changes. Sessions are closed.
+- **Scheduled backup**: daily (02:00 by default) or weekly, checked every 30 s by the service, one run per due time
+  (no repeated catch-up after a shutdown), retention of N files of this appliance on the destination (14 by default),
+  5 local copies. Destinations **SMB 2/3** (`smbclient`), **NFS v3** (libnfs through ctypes, no mount, no root),
+  **SFTP** (`sftp` + `sshpass`, host key recorded on first contact); destination password and passphrase encrypted
+  with the appliance master key (key-value store, not in the configuration file), never returned. "Test the
+  destination" writes, reads back, lists and deletes a file. Last attempt / last success on the dashboard; a failure
+  is audited (`appbackup.run`, result failed), added to the service errors (e-mail alert when Alerts is set) and logged
+  (remote syslog).
+- **API** `/api/v1/appbackup` (admin role): list, `remote`, `run`, `files/<name>` (download, delete), `remote/<name>`,
+  `upload`, `preview`, `restore` (re-authentication: fresh TOTP code for an account with two-factor authentication,
+  otherwise password), `settings` (GET/PUT), `test`. Every action in the audit log (`appbackup.*`). Errors carry
+  `key: appbackup.<code>`.
+- **First-start wizard**: "Restore a backup" step right from the start (button under the enrolment code, or first step
+  after signing in with the OVF password): uploaded `.kbak` file or destination (SMB, NFS, SFTP) + passphrase,
+  preview, restore (`/api/v1/setup/restore`, `/restore/upload`, `/restore/remote`); "Scheduled backup" step before
+  Done (daily 02:00, 14 files suggested). `GET /api/v1/setup/status` lists the steps `restore` and `backup`.
+- **Ports**: outbound flows to the backup destination (SMB 445/TCP, NFS 2049/TCP, portmapper 111/TCP and the server's
+  mountd port, SFTP 22/TCP) in the "Network services" diagram and the flow table.
+- OVA: Debian packages `libnfs14`, `sshpass`, `python3-zstandard` added (`smbclient`, `openssh-client`, `zstd` already
+  there).
+- Tests: `tests/test_appbackup.py` (format, module) and `tests/test_sauvegarde.py` (round trip in place and to a new
+  appliance compared item by item, wrong passphrase, other app and newer version refused, rights and
+  re-authentication, settings, scheduling and retention, failure reporting, restore from the wizard).
+
+### Ports page in the common format
+
+- **What**: the Ports page uses the Ports component common to the project's apps: one NSX-style topology diagram per
+  way of deploying (tabs **BMCs as IP aliases**, **Dedicated BMC VLAN**, **With firewalls**, **Network services**,
+  **Development workstation**), product logos (VMware, Keycloak, GitHub; Simple Icons, CC0), each arrow labelled
+  "port/protocol" from the side that opens the connection, TCP solid / UDP dashed / other (ICMP) dotted, dashed badge
+  = optional flow; then a three-column table (Source → Destination, Port, Protocol, "optional" badge, short note) with
+  a **Copy** button. The ports currently opened by the appliance firewall and the internal listing (`ss -H -tulpn`)
+  stay below. Same rendering in `docs/ports.html`, `docs/ports.md` and the new `docs/ports.en.md`.
+- **Removed**: the firewall rules appendix (nftables ruleset and generic rule table) and the nine-column flow table
+  (direction, service, encryption, default and setting columns). Every flow keeps its port and protocol; combined
+  entries are split (NFS 2049 / portmapper 111, LDAPS 636 / StartTLS 389, syslog 514 / TLS 6514, updates 443 / 80).
+- **How**: single source `tools/docs/ports_data.py`; `tools/docs/schema-ports.py` generates the diagrams
+  (`docs/images/ports-*.svg`, replacing `docs/schemas/ports-*.svg`), the documents and, for the interface,
+  `kbmc/static/admin/ports-data.js` and `ports.css` (separate style sheet: the interface CSP is `style-src 'self'`).
+  `tools/docs/ports.py`, the `/api/ports/<mode>.svg` route and the flow tables of `kbmc/ports.py` are removed;
+  `GET /api/ports` now returns only the open ports. Common tests `tools/docs/test_ports_schemas.py`;
+  `tests/test_ports.py` adapted.
+- **Why**: the former tables were too heavy; a firewall administrator needs source, destination, port and protocol,
+  and the same look in every app of the project.
+
 ## 0.3.1 — 2026-12-26 — First-start wizard no longer shown again after an update
 
 - The first-start wizard (Machine, Central access, Done) is shown only right after the administrator account is

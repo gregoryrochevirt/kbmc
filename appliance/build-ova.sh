@@ -4,7 +4,8 @@
 # Système par mmdebstrap en mode unshare (sans root) : noyau, open-vm-tools, Python 3 et les paquets Debian du service
 # (fastapi, uvicorn, pyvmomi, cryptography, asyncssh, pyghmi, pydantic, yaml, qrcode, websockets), noVNC (core et
 # vendor, MPL-2.0), nftables, systemd-networkd, outils de partage (libnfs-utils, smbclient), ipmitool (diagnostic),
-# sudo et login (compte console kbmc-ops limité à /usr/sbin/kbmc-ctl ; login n'est plus « Essential » dans trixie :
+# sauvegarde de l'application (.kbak) : smbclient, libnfs14 (NFS v3 sans montage), sshpass + openssh-client (SFTP),
+# python3-zstandard et zstd ; sudo et login (compte console kbmc-ops limité à /usr/sbin/kbmc-ctl ; login n'est plus « Essential » dans trixie :
 # sans lui, agetty ne peut pas ouvrir de session à la console).
 # Disque GPT : ESP (GRUB EFI autonome) + racine ext4 remplie par « mke2fs -d <archive> » ; VMDK streamOptimized ;
 # OVF avec propriétés de déploiement (ProductSection, transport com.vmware.guestInfo).
@@ -43,7 +44,7 @@ PAQUETS=linux-image-amd64,systemd-sysv,systemd-resolved,udev,dbus,open-vm-tools,
 python3-uvicorn,python3-websockets,python3-pyvmomi,python3-cryptography,python3-yaml,python3-pydantic,\
 python3-asyncssh,python3-pyghmi,python3-qrcode,python3-jwt,python3-ldap3,ca-certificates,nftables,iproute2,iputils-ping,\
 iputils-arping,novnc,libnfs-utils,smbclient,ipmitool,less,nano,e2fsprogs,initramfs-tools,zstd,passwd,\
-systemd-timesyncd,sqlite3,openssh-client,sudo,login
+systemd-timesyncd,sqlite3,openssh-client,sudo,login,libnfs14,sshpass,python3-zstandard
 TMPDIR="$W" mmdebstrap --mode=unshare --variant=apt --components=main --include="$PAQUETS" \
   --customize-hook="mkdir -p \"\$1/opt/kbmc\" \"\$1/var/lib/kbmc\" \"\$1/usr/share/kbmc\"" \
   --customize-hook="copy-in $W/stage/kbmc /opt" \

@@ -204,7 +204,7 @@ def ajouter(api, A, etat_service, h):
 
     # ================================================================ assistant de premier démarrage (API commune)
     def etapes() -> list[str]:
-        e = ['account', 'totp', 'machine', 'access', 'done']
+        e = ['restore', 'account', 'totp', 'machine', 'access', 'backup', 'done']     # restore, backup : admin_appbackup
         return (['code'] if A.config.admin.password_hash is None else []) + e
 
     @api.get('/api/v1/setup/status')

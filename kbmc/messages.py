@@ -190,6 +190,13 @@ FR_EN: list[tuple[str, str]] = [
     ('déjà attribuée à une autre BMC', 'already assigned to another BMC'),
     ('répond déjà sur le réseau (ping ou ARP)', 'already answers on the network (ping or ARP)'),
     ('{0} : {1}', '{0}: {1}'),
+    # sauvegarde de l'application (.kbak)
+    ('sauvegarde introuvable', 'backup not found'),
+    ('aucune destination réglée', 'no destination set'),
+    ('Restauration : confirmer avec le code TOTP (compte avec double authentification) ou le mot de passe.',
+     'Restore: confirm with the TOTP code (account with two-factor authentication) or the password.'),
+    ("assistant de premier démarrage terminé : Administration › Sauvegarde de l'application",
+     'first-start wizard finished: Administration › Application backup'),
 ]
 
 # anglais (messages de pydantic) → français

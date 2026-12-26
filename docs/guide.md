@@ -1,4 +1,4 @@
-# kbmc — guide d'installation et d'utilisation (version 0.3.1)
+# kbmc — guide d'installation et d'utilisation (version 0.4.1)
 
 kbmc fait passer des machines virtuelles pour des serveurs physiques : chaque VM liée reçoit une **BMC simulée sur
 une IP dédiée** (interface web, Redfish, racadm en SSH, IPMI). Les gestes faits sur la BMC agissent réellement sur la
@@ -64,16 +64,19 @@ Pare-feu (nftables) : 443/tcp, 22/tcp, 623/udp et ping, plus les ports d'écoute
 ### Assistant « Premier démarrage »
 
 Carte centrée avec la frise des étapes à gauche, dans l'ordre commun aux applis du projet : **Code d'enrôlement**
-(mot de passe vide seulement), **Compte administrateur**, **Double authentification**, **Machine** (nom d'hôte,
+(mot de passe vide seulement), **Restaurer une sauvegarde** (facultatif, voir § 8 bis : bouton sous le code
+d'enrôlement, ou première étape après la connexion avec le mot de passe de l'OVF), **Compte administrateur**, **Double authentification**, **Machine** (nom d'hôte,
 fuseau horaire, serveurs NTP préremplis depuis l'OVF : **Enregistrer** ou **Garder ces valeurs**), **Accès
-centralisé** (Keycloak et Active Directory, facultatif : **Passer**), **Terminé** (adresse, compte, double
+centralisé** (Keycloak et Active Directory, facultatif : **Passer**), **Sauvegarde planifiée** (proposée : quotidienne
+à 02:00 vers un NAS SMB, NFS ou SFTP, 14 fichiers gardés ; facultatif : **Passer**), **Terminé** (adresse, compte, double
 authentification oui / non, procédure de secours, liens **Ports** et **Accès & sécurité**). Avec un mot de passe
 dans l'OVF, les étapes Machine, Accès centralisé et Terminé suivent la première connexion. L'assistant ne s'affiche
 qu'après la création du compte administrateur (déploiement ou enrôlement), jusqu'à **Terminé** ; une mise à jour
 d'une appliance déjà enrôlée ne le fait pas réapparaître. API commune :
 `GET /api/v1/setup/status`, `POST /api/v1/setup/start` `{code}`, `POST /api/v1/setup/account`
 `{session, username, password, totp}`, `POST /api/v1/setup/totp` `{session, code}`, `PUT /api/v1/setup/machine`,
-`PUT /api/v1/setup/access`, `POST /api/v1/setup/finish`.
+`PUT /api/v1/setup/access`, `POST /api/v1/setup/finish` ; restauration : `POST /api/v1/setup/restore/upload`,
+`POST /api/v1/setup/restore/remote`, `POST /api/v1/setup/restore` (§ 8 bis).
 
 ### Comptes et sessions
 
@@ -377,6 +380,76 @@ Service Tag, VM liée, IP dédiée, certificat, comptes, services, port SOL), `o
   IP d'administration distincte des IP dédiées).
 - Contrôle hors appliance : `python3 -m kbmc check-config fichier.yaml`.
 
+## 8 bis. Sauvegarde de l'application (≠ fichier de configuration)
+
+**Administration › Sauvegarde de l'application** (rôle administrateur). Deux fichiers distincts :
+
+| | Fichier de configuration (`kbmc-config`, § 8) | Sauvegarde de l'application (`.kbak`) |
+|---|---|---|
+| But | décrire / reproduire une installation | remettre l'appliance **exactement** dans son état |
+| Contenu | réglages choisis, secrets facultatifs | tout l'état : base complète, clé maîtresse, certificats, clés SSH, comptes, jetons, journaux, audit |
+
+**Contenu de la sauvegarde** : base `kbmc.db` copiée à chaud par l'API de sauvegarde SQLite (configuration : BMC
+déclarées avec profils, IP dédiées, comptes et certificats ; hyperviseurs avec empreintes épinglées, périmètres et mots
+de passe ; comptes administrateur et locaux, TOTP ; accès centralisé ; alertes, syslog, mises à jour ; secrets chiffrés ;
+état et journaux des BMC (SEL, Lifecycle Log, tâches) ; journal des requêtes ; index du cache de médias ; journal
+d'audit chaîné ; jetons d'API (empreintes) ; révisions de la configuration ; réglages de la sauvegarde planifiée),
+`master.key` (clé maîtresse des secrets), `tls/` (certificat HTTPS de l'administration, certificat et clé de chaque
+BMC), `ssh/` (clés d'hôte SSH des BMC : empreintes inchangées), `enroll-code` s'il existe. **Non sauvegardés** : les
+images du cache de médias (elles sont sur le datastore ; l'index reste, une image absente est re-téléchargée), les
+archives de mise à jour, les sessions ouvertes.
+
+**Format** `.kbak` v1, commun aux applis du projet : nom `kbmc-<nom d'hôte>-<AAAAMMJJ-HHMMSS>-v<version>.kbak`,
+magique `KBAK1`, en-tête JSON lisible (appli, version, date, hôte, SHA-256 de l'archive, paramètres scrypt et
+AES-256-GCM), puis archive tar + zstd chiffrée AES-256-GCM (clé scrypt N = 2^15, r = 8, p = 1 depuis la phrase de
+passe, en-tête authentifié), `manifest.json` avec le SHA-256 de chaque élément.
+
+**Page** :
+- **État** : dernière tentative, dernière réussite, prochaine sauvegarde planifiée, destination ; **Sauvegarder
+  maintenant** (fichier gardé sur l'appliance et envoyé à la destination si elle est réglée). La dernière réussite est
+  aussi affichée au tableau de bord.
+- **Sauvegarde planifiée** : quotidienne (02:00 par défaut) ou hebdomadaire (jour), heure de l'appliance, fichiers
+  gardés sur la destination (14 par défaut, seuls les fichiers de cette appliance sont comptés), destination **SMB 2/3**
+  (serveur, partage, dossier, utilisateur, domaine, mot de passe), **NFS v3** (serveur, export, dossier ; sans montage,
+  par libnfs) ou **SFTP** (serveur, port, dossier, utilisateur, mot de passe ; clé d'hôte enregistrée au premier
+  contact), phrase de passe (12 caractères au moins). Mot de passe de la destination et phrase de passe chiffrés par
+  la clé maîtresse de l'appliance, jamais réaffichés. **Tester la destination** écrit, relit, liste puis supprime un
+  petit fichier. Une seule sauvegarde par échéance, pas de rattrapage multiple après un arrêt. Un échec est inscrit au
+  journal d'audit, aux erreurs du service (alerte e-mail si **Alertes** est réglé) et au syslog distant.
+- **Sauvegardes sur l'appliance** (5 dernières, fichiers envoyés, sauvegarde automatique faite avant chaque
+  restauration) et **sur la destination** : téléchargement dans le navigateur, suppression.
+- **Restaurer une sauvegarde** : fichier de l'appliance, de la destination ou envoyé (**Envoyer un fichier .kbak**),
+  phrase de passe, **Aperçu** (en-tête, éléments, tailles) puis **Restaurer** avec ré-authentification : code TOTP si le
+  compte a la double authentification, sinon mot de passe.
+
+**Restauration** : contrôles (appli kbmc, version de la sauvegarde ≤ version installée, phrase de passe, SHA-256 de
+l'archive et de chaque élément, base et clé maîtresse lisibles), **sauvegarde automatique de l'état courant**, arrêt
+des écoutes des BMC (IP dédiées retirées), remise des fichiers et de la base, migrations de la base si la sauvegarde
+vient d'une version antérieure, rechargement de la configuration, écoutes reposées avec les **IP dédiées et les
+certificats restaurés** (mêmes empreintes TLS et SSH), réseau d'administration et nom d'hôte réappliqués, service
+relancé si le certificat HTTPS de l'administration change. Les sessions sont fermées : se reconnecter avec les comptes
+de la sauvegarde. Le mot de passe du compte console `kbmc-ops` n'est pas dans la sauvegarde (seule l'empreinte du mot
+de passe administrateur y est) : il reste celui de l'appliance où l'on restaure, jusqu'au prochain changement du mot de
+passe administrateur. Sur une appliance de remplacement, éteindre l'ancienne avant : la sauvegarde ramène son adresse
+d'administration et les IP dédiées des BMC.
+
+**Assistant de premier démarrage** : **Restaurer une sauvegarde** dès le début (avec le code d'enrôlement, ou après la
+connexion avec le mot de passe de l'OVF) : fichier `.kbak` envoyé ou pris sur une destination (SMB, NFS, SFTP :
+**Lister**), phrase de passe, **Aperçu**, **Restaurer** ; puis proposition de la sauvegarde planifiée.
+
+**API** (rôle administrateur, chaque action au journal d'audit `appbackup.*`) : `GET /api/v1/appbackup` (réglages sans
+secrets, sauvegardes locales, état), `GET /api/v1/appbackup/remote` (liste de la destination), `POST
+/api/v1/appbackup/run` `{send}`, `GET /api/v1/appbackup/files/<nom>` et `GET /api/v1/appbackup/remote/<nom>`
+(téléchargement), `DELETE /api/v1/appbackup/files/<nom>`, `POST /api/v1/appbackup/upload` (corps brut, en-tête
+`X-Kbmc-Fichier`), `POST /api/v1/appbackup/preview` `{source: local|remote, name, passphrase}`, `POST
+/api/v1/appbackup/restore` (mêmes champs + `code` ou `password`), `GET|PUT /api/v1/appbackup/settings` (`password` et
+`passphrase` en écriture seulement), `POST /api/v1/appbackup/test` `{destination?, password?}`. Erreurs :
+`{"detail", "key": "appbackup.<code>", "erreur"}` (`phrase`, `integrite`, `appli`, `version`, `destination`…).
+
+**Flux sortants** vers la destination : SMB 445/TCP ; NFS 2049/TCP, 111/TCP (portmapper) et le port mountd du serveur ;
+SFTP 22/TCP (réglable). Paquets de l'OVA : `smbclient`, `libnfs14`, `sshpass`, `openssh-client`,
+`python3-zstandard`, `zstd`.
+
 ## 9. Schémas vivants
 
 Menu **Schémas** (et tableau de bord) : architecture de l'appliance, liaisons BMC ↔ IP dédiée ↔ VM ↔ hôte (état
@@ -386,14 +459,21 @@ autonome de la documentation (`python3 tools/docs/schemas.py`).
 
 ## 10. Ports et flux réseau
 
-Menu **Ports** : tableau de tous les flux (source → destination, port, protocole TCP / UDP / les deux, sens, service,
-obligatoire ou facultatif, chiffrement, valeur par défaut et où la changer), un schéma par mode de déploiement
-(appliance seule avec alias IP ; BMC sur un VLAN dédié ; pare-feu entre la zone des outils et la zone des
-hyperviseurs ; trait plein = TCP, tirets = UDP), ports ouverts à l'instant par le pare-feu de l'appliance, et en annexe
-des règles prêtes à copier (nftables et table générique). Version documentaire : [ports.md](ports.md) et la page
-autonome `docs/ports.html`, générées par `python3 tools/docs/ports.py` depuis la même source (`kbmc/ports.py`) ;
-`tests/test_ports.py` vérifie qu'elles sont à jour et que le tableau correspond au modèle de configuration et au
-pare-feu de l'OVA.
+Menu **Ports** (composant Ports commun aux applis du projet) : un schéma par façon de déployer, façon topologie NSX
+(onglets **BMC en alias IP**, **VLAN dédié aux BMC**, **Avec pare-feu**, **Services réseau**, **Poste de
+développement** ; chaque flèche porte « port/protocole » et part de qui ouvre la connexion ; trait plein = TCP,
+tirets = UDP, pointillé = autre (ICMP) ; pastille en tirets = flux facultatif), puis un tableau à trois colonnes
+(Source → Destination, Port, Protocole, avec badge « optionnel » et note courte) et un bouton **Copier** (liste texte
+pour l'équipe pare-feu). Sous le composant : les ports ouverts à l'instant par le pare-feu de l'appliance et le
+relevé interne. Aucune commande de pare-feu n'est fournie : le schéma **Avec pare-feu** et le tableau donnent les
+flux à autoriser.
+
+Source unique : `tools/docs/ports_data.py` ; `python3 tools/docs/schema-ports.py` génère `docs/images/ports-*.svg`,
+[ports.md](ports.md), [ports.en.md](ports.en.md), la page autonome `docs/ports.html` et, pour l'interface,
+`kbmc/static/admin/ports-data.js` et `ports.css` (feuille séparée : la politique CSP `style-src 'self'` interdit le
+CSS en ligne). `tools/docs/test_ports_schemas.py` (tests communs) vérifie que ces fichiers sont à jour, que les liens
+touchent leurs boîtes et que les textes tiennent dedans ; `tests/test_ports.py` vérifie que le tableau correspond au
+modèle de configuration et au pare-feu de l'OVA.
 
 Entrants, par IP dédiée de BMC : **443/TCP** (web, Redfish, console, téléversement), **22/TCP** (CLI SSH, console
 série), **623/UDP** (IPMI, SOL) ; sur l'IP d'administration : **443/TCP**. Sortants : vCenter **443/TCP**, hôte
@@ -402,11 +482,11 @@ NTP 123/UDP. Les ports des BMC se changent par BMC (`bmcs[].services.https_port`
 service kbmc met alors à jour les ensembles `ports_tcp` / `ports_udp` du pare-feu de l'appliance
 (`appliance/nftables.conf`), sans redémarrage.
 
-**Relevé interne** (carte en tête de la page, API `GET /api/ports/releve`, lecture seule) : l'appliance exécute
+**Relevé interne** (carte en bas de la page, API `GET /api/ports/releve`, lecture seule) : l'appliance exécute
 `ss -H -tulpn` à l'ouverture de la page (bouton **Relever** pour recommencer) et affiche chaque socket en écoute
-(protocole, adresse locale, port, processus quand il appartient au service kbmc). Le relevé est comparé au tableau :
-ports attendus mais absents, ports en écoute hors du tableau (les adresses de bouclage 127.0.0.0/8 et ::1 sont
-exclues, elles ne sont pas joignables du réseau) ; « Conforme au tableau des ports » sinon. `tests/test_ports.py`
+(protocole, adresse locale, port, processus quand il appartient au service kbmc). Le relevé est comparé aux ports ouverts par
+le pare-feu de l'appliance : ports attendus mais absents, ports en écoute hors de cette liste (les adresses de bouclage 127.0.0.0/8 et ::1 sont
+exclues, elles ne sont pas joignables du réseau) ; « Conforme aux ports ouverts » sinon. `tests/test_ports.py`
 vérifie la lecture de la sortie de `ss` et la comparaison. Sur l'appliance, seuls les résolveurs locaux de
 systemd-resolved (127.0.0.53 et 127.0.0.54, port 53) s'ajoutent aux ports du tableau ; LLMNR et mDNS sont coupés
 dans l'image.

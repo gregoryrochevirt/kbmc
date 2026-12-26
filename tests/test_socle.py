@@ -262,7 +262,7 @@ def test_assistant_v1(app):
     app.enregistrer(cfg, sec, 'test', 'test.sans_compte')
     c = TestClient(admin.creer(app, etat_service()), base_url='https://testserver')
     st = c.get('/api/v1/setup/status').json()
-    assert st['needs_enrollment'] and st['steps'] == ['code', 'account', 'totp', 'machine', 'access', 'done']
+    assert st['needs_enrollment'] and st['steps'] == ['code', 'restore', 'account', 'totp', 'machine', 'access', 'backup', 'done']
     assert c.post('/api/v1/setup/start', json={'code': 'AAAA-AAAA-AAAA-AAAA'}).status_code == 403
     j = c.post('/api/v1/setup/start', json={'code': acces.code_enrolement(app.dossier)}).json()['session']
     r = c.post('/api/v1/setup/account', json={'session': j, 'username': 'chef-lab', 'password': MDP, 'totp': True})

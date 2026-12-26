@@ -8,7 +8,7 @@ virtual media actually mounted on the VM's CD drive, HTML5 console of the VM scr
 Typical uses: training, and testing deployment tooling (OS installation through virtual media, Ansible, Redfish
 scripts, vendor command-line tools) without hardware.
 
-**Status: 0.3.1.** Nine simulated solutions on **VMware vSphere** VMs: **Dell iDRAC 8 / 9 / 10, HPE iLO 5 / 6 / 7,
+**Status: 0.4.1.** Nine simulated solutions on **VMware vSphere** VMs: **Dell iDRAC 8 / 9 / 10, HPE iLO 5 / 6 / 7,
 Lenovo XCC / XCC2 / IMM2**–compatible. The study lists the hypervisors planned next (Proxmox VE, KVM/libvirt,
 XCP-ng, Hyper-V).
 
@@ -26,9 +26,9 @@ describe compatibility only; the reproduced interfaces carry a permanent "kbmc s
 | ![iLO 6 overview](docs/screenshots/ilo6-information-dark-en.png) | ![XCC2 home](docs/screenshots/xcc2-home-light-en.png) |
 | **iLO 6-compatible interface**: overview, status and integrated remote console. | **XClarity Controller 2-compatible interface**: health summary, system information and console preview. |
 | ![Ports](docs/screenshots/admin-ports-dark-en.png) | ![About](docs/screenshots/admin-about-light-fr.png) |
-| **Ports**: firewall ports of the appliance and live listing of the listening sockets. | **About** (French UI): version, authors, licence and source code archive. |
+| **Ports**: flow diagram per deployment (tabs), three-column flow table, appliance firewall ports. | **About** (French UI): version, authors, licence and source code archive. |
 
-## What a simulated BMC offers (0.3.1)
+## What a simulated BMC offers (0.4.1)
 
 | Family | Web interface (HTTPS 443) | Redfish (HTTPS 443) | SSH (22) | IPMI over LAN (623/udp) |
 |---|---|---|---|---|
@@ -94,13 +94,18 @@ coverage needed by a tool can be measured.
   Secrets are either absent or encrypted with a passphrase (scrypt, then AES-256-GCM). JSON Schema:
   [docs/kbmc-config.schema.json](docs/kbmc-config.schema.json); example:
   [docs/exemples/kbmc-config-exemple.yaml](docs/exemples/kbmc-config-exemple.yaml).
+- **Application backup** (encrypted `.kbak` file, different from the configuration file): see
+  [Application backup](#application-backup) below.
 - Live diagrams (architecture, BMC ↔ IP ↔ VM ↔ host, virtual media / console / SOL) drawn with real values;
   standalone page: [docs/kbmc-schemas.html](docs/kbmc-schemas.html).
-- **Ports** page: every network flow (source → destination, port, TCP / UDP, direction, service, required or
-  optional, encryption, default and where to change it), one diagram per deployment mode (IP aliases, dedicated BMC
-  VLAN, firewall between tools and hypervisor zones) and ready-to-copy firewall rules. The appliance firewall opens
-  exactly the listening ports of the declared BMCs. Documentation: [docs/ports.md](docs/ports.md) (French) and the
-  standalone page [docs/ports.html](docs/ports.html) (French / English).
+- **Ports** page (common Ports component of the project's apps): one NSX-style topology diagram per way of deploying
+  (BMCs as IP aliases, dedicated BMC VLAN, with firewalls, network services, development workstation), each arrow
+  labelled "port/protocol" from the side that opens the connection, then a three-column table (Source → Destination,
+  Port, Protocol) with a **Copy** button; below it, the ports currently opened by the appliance firewall and a live
+  listing of the listening sockets. No firewall commands: the diagrams and the table give the flows to allow. The
+  appliance firewall opens exactly the administration port and the listening ports of the declared BMCs.
+  Documentation: [docs/ports.en.md](docs/ports.en.md) (English), [docs/ports.md](docs/ports.md) (French) and the
+  standalone page [docs/ports.html](docs/ports.html) (French / English), generated from `tools/docs/ports_data.py`.
 
   | Flow | Port | Protocol |
   |---|---|---|
@@ -110,9 +115,44 @@ coverage needed by a tool can be measured.
   | Each BMC: IPMI, SOL | 623 | UDP |
   | Appliance → vCenter | 443 | TCP |
   | Appliance → ESXi host (VM console; SOL serial port) | 443; `sol_port` | TCP |
-  | Appliance → image servers | 80, 443, 445, 2049 (111) | TCP |
+  | Appliance → image servers | 80, 443, 445, 2049, 111 | TCP |
+  | Appliance → backup destination (SMB, NFS + portmapper and mountd, SFTP) | 445, 2049, 111, mountd, 22 | TCP |
   | Appliance → DNS, NTP | 53; 123 | TCP+UDP; UDP |
 - **About** page: version, OVA build, authors, licence text and the source code of the running version (AGPL §13).
+
+## Application backup
+
+**Administration › Application backup** saves and restores the **whole state** of the appliance. It is not the
+configuration file:
+
+| | Configuration file (`kbmc-config`) | Application backup (`.kbak`) |
+|---|---|---|
+| Purpose | describe / reproduce an installation | put the appliance back **exactly** as it was |
+| Content | chosen settings, optional secrets | the whole state: full database, master key, certificates, SSH keys, accounts, tokens, logs, audit |
+
+- **Content**: the `kbmc.db` database copied hot with the SQLite backup API (declared BMCs with profiles, dedicated
+  IPs, accounts and certificates; hypervisors with pinned fingerprints, scopes and passwords; administrator and local
+  accounts, TOTP; central access, alerts, syslog, updates; encrypted secrets; BMC state and logs; request log; media
+  cache index; chained audit log; API tokens (hashes); configuration revisions; scheduled backup settings), the master
+  key of the secrets, the HTTPS certificate of the administration, the certificate and key of each BMC, the SSH host
+  keys of the BMCs. Not saved: media cache images (they are on the datastore; the index stays), update archives, open
+  sessions.
+- **Format** `.kbak` v1, common to the project's apps: `kbmc-<host>-<YYYYMMDD-HHMMSS>-v<version>.kbak`, readable
+  JSON header (app, version, date, host, SHA-256), tar + zstd archive encrypted with AES-256-GCM (scrypt key N=2^15,
+  r=8, p=1 from a passphrase, header authenticated), `manifest.json` with the SHA-256 of every item.
+- **Scheduled backup**: daily (02:00 by default) or weekly, retention of N files on the destination (14 by default),
+  destinations **SMB 2/3**, **NFS v3** (libnfs, no mount) and **SFTP**; destination password and passphrase encrypted
+  with the appliance master key, never shown again; **Test the destination**; last success on the dashboard; a failure
+  is written to the audit log, raised as a service error (e-mail alert when Alerts is set) and sent to remote syslog.
+  Manual backup and browser download too.
+- **Restore** from the page (file on the appliance, on the destination or uploaded; preview; re-authentication with a
+  fresh TOTP code, or the password for an account without TOTP) or from the **first-start wizard** ("Restore a
+  backup", file or destination + passphrase, right from the start). Checks: app, backup version ≤ installed version
+  (database migrations applied), passphrase, integrity. The current state is backed up automatically first; BMC
+  listeners are stopped, state put back, then BMCs come back **with their dedicated IPs and identical certificates
+  (TLS and SSH fingerprints)**.
+- API `/api/v1/appbackup` (list, run, download, upload, preview, restore, settings, test), every action in the audit
+  log. Outbound flows: SMB 445/TCP, NFS 2049/TCP + 111/TCP (portmapper) and the server's mountd port, SFTP 22/TCP.
 
 ## Documentation
 
@@ -123,12 +163,12 @@ coverage needed by a tool can be measured.
 ## Building and testing
 
 ```sh
-python3 -m pytest tests                   # unit tests (fake hypervisor; ipmitool tests if ipmitool is installed)
+python3 -m pytest tests tools/docs        # unit tests (fake hypervisor; ipmitool tests if ipmitool is installed)
 python3 tools/config-schema.py            # regenerate docs/kbmc-config.schema.json from the validation model
 python3 tools/docs/schemas.py             # regenerate docs/schemas/*.svg and docs/kbmc-schemas.html
-python3 tools/docs/ports.py               # regenerate docs/ports.md, docs/ports.html and docs/schemas/ports-*.svg
+python3 tools/docs/schema-ports.py        # regenerate docs/ports*.md, docs/ports.html, docs/images/ports-*.svg, ports-data.js, ports.css
 python3 tools/i18n-check.py               # untranslated text in the web interfaces and appliance messages
-appliance/build-ova.sh 0.3.1              # dist/kbmc-0.3.1.ova (mmdebstrap, no root needed)
+appliance/build-ova.sh 0.4.1              # dist/kbmc-0.4.1.ova (mmdebstrap, no root needed)
 ```
 
 ## Authors

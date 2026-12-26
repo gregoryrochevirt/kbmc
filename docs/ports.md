@@ -1,118 +1,81 @@
-# Ports et flux réseau de kbmc
+# kbmc — Ports et flux réseau
 
-<!-- Fichier généré par tools/docs/ports.py à partir de kbmc/ports.py : ne pas modifier à la main. -->
+Flux de l'appliance kbmc, relevés dans le code et contrôlés par « ss -tulpn » sur l'appliance. Son pare-feu n'ouvre que l'administration et les ports d'écoute des BMC déclarées ; tout le reste entrant est refusé.
 
-Tous les flux de l'appliance kbmc, relevés dans le code et contrôlés par « ss -tulpn » sur l'appliance. Le pare-feu de l'appliance (nftables) n'ouvre que les ports d'écoute des BMC déclarées, recalculés à chaque modification de la configuration ; tout le reste entrant est refusé.
+### BMC en alias IP
 
-La même page est servie par l'interface d'administration (menu **Ports**), en français ou en anglais, thème clair ou sombre ; la version autonome est [ports.html](ports.html).
+Appliance seule : les IP des BMC sont des alias sur la carte d'administration.
 
-## Modes de déploiement
+![BMC en alias IP](images/ports-alias-fr.svg)
 
-### Appliance seule, BMC en alias IP sur la carte d'administration
+### VLAN dédié aux BMC
 
-![alias](schemas/ports-alias-fr.svg)
+BMC sur un VLAN hors bande : seconde carte ou sous-interface 802.1Q (network.oob).
 
-### BMC sur un VLAN dédié (seconde carte ou sous-interface 802.1Q)
+![VLAN dédié aux BMC](images/ports-vlan-fr.svg)
 
-![vlan](schemas/ports-vlan-fr.svg)
+### Avec pare-feu
 
-### Pare-feu entre la zone des outils et la zone des hyperviseurs
+Pare-feu entre la zone des outils, l'appliance et la zone des hyperviseurs : flux à autoriser.
 
-![pare-feu](schemas/ports-pare-feu-fr.svg)
+![Avec pare-feu](images/ports-pare-feu-fr.svg)
 
-Trait plein : TCP ; tirets : UDP. Chaque flèche va de l'initiateur de la connexion vers le port d'écoute.
+### Services réseau
 
-## Tableau des flux
+Flux sortants facultatifs, selon les réglages (Système, Accès & sécurité, Alertes, Journaux, Mises à jour, Sauvegarde de l'application).
 
-| Source | Destination | Port | Protocole | Sens | Service | Requis | Chiffré | Défaut et réglage |
-|---|---|---|---|---|---|---|---|---|
-| Poste d'administration | Appliance — IP d'administration | 443 | TCP | entrant | Interface et API d'administration (HTTPS) | obligatoire | TLS | 443 ; variable KBMC_ADMIN_BIND du service kbmc.service |
-| Outils et opérateurs | IP dédiée de chaque BMC | 443 | TCP | entrant | Interface web, Redfish, console virtuelle (WebSocket), téléversement d'image | obligatoire | TLS (certificat propre à la BMC) | 443 ; bmcs[].services.https_port de kbmc-config |
-| Outils et opérateurs | IP dédiée de chaque BMC | 22 | TCP | entrant | CLI SSH : racadm, SMASH CLP (iLO), CLI Lenovo ; console série (vsp, console 1) | facultatif | SSH | 22 ; bmcs[].services.ssh / ssh_port de kbmc-config |
-| Outils et opérateurs | IP dédiée de chaque BMC | 623 | UDP | entrant | IPMI sur le LAN (RMCP+) : alimentation, bootdev, mc info, Serial over LAN | facultatif | RMCP+ (suite de chiffrement 3, AES-128) | 623 ; bmcs[].services.ipmi_lan / ipmi_port de kbmc-config |
-| Réseau d'administration et des BMC | Appliance et IP des BMC | — | ICMP | entrant | Ping (echo) ; l'appliance vérifie aussi qu'une IP est libre par ping et ARP avant de l'attribuer | facultatif | non | appliance/nftables.conf |
-| Appliance | vCenter | 443 | TCP | sortant | API vSphere (SOAP) : alimentation, démarrage, lecteur CD ; dépôt des images et captures d'écran sur le datastore (/folder) | obligatoire | TLS (empreinte épinglée) | 443 ; hypervisors[].port de kbmc-config |
-| Appliance | Hôte ESXi de la VM | 443 | TCP | sortant | Console de la VM (ticket WebMKS) relayée vers la console virtuelle de la BMC | facultatif | TLS | port du ticket remis par vSphere (443) |
-| Appliance | Hôte ESXi de la VM | sol_port | TCP | sortant | Port série réseau de la VM (SOL IPMI, vsp, console 1) ; règle « remoteSerialPort » du pare-feu ESXi | facultatif | non (TCP brut) | aucun par défaut ; bmcs[].sol_port de kbmc-config (1024-65535) |
-| Appliance | Serveur d'images | 80, 443 | TCP | sortant | Média virtuel par HTTP ou HTTPS (téléchargé une fois dans le cache) | facultatif | HTTP non, HTTPS oui | port de l'URL de l'image |
-| Appliance | Serveur d'images | 2049 (111) | TCP | sortant | Média virtuel par NFS (nfs-cp de libnfs) ; 111 (portmapper) pour un export NFSv3 | facultatif | non | serveur NFS |
-| Appliance | Serveur d'images | 445 | TCP | sortant | Média virtuel par CIFS / SMB (smbclient) | facultatif | chiffrement SMB 3 si le serveur l'exige | serveur SMB |
-| Appliance | Serveur DHCP | 67 → 68 | UDP | sortant | Adresse d'administration par DHCP (au premier démarrage) | facultatif | non | désactivé par une adresse statique (network.admin de kbmc-config) |
-| Appliance | Serveurs DNS | 53 | TCP+UDP | sortant | Résolution des noms (vCenter, hôtes ESXi, serveurs d'images) | facultatif | non | network.admin.dns de kbmc-config |
-| Appliance | Serveurs NTP | 123 | UDP | sortant | Heure du système (systemd-timesyncd) | facultatif | non | system.ntp de kbmc-config |
-| Appliance | Keycloak | 443 | TCP | sortant | Connexion Keycloak (OIDC) : découverte, clés JWKS, échange du code | facultatif | oui (TLS) | access.oidc.issuer de kbmc-config (Accès & sécurité) |
-| Appliance | Contrôleurs Active Directory | 636 (389 StartTLS) | TCP | sortant | Connexion Active Directory (LDAPS) | facultatif | oui (TLS) | access.ad.servers de kbmc-config (Accès & sécurité) |
-| Appliance | Serveur SMTP | 587, 465, 25 | TCP | sortant | Alertes par e-mail | facultatif | STARTTLS / TLS (au choix) | alerts.host / alerts.port de kbmc-config (Alertes) |
-| Appliance | Serveur syslog | 514 (6514 TLS) | TCP+UDP | sortant | Journaux du service et audit (RFC 5424) | facultatif | TLS (au choix) | syslog.host / syslog.port de kbmc-config (Journaux) |
-| Appliance | Source des mises à jour (GitHub, GitLab, HTTP) | 443 (80) | TCP | sortant | Vérification et téléchargement des mises à jour | facultatif | oui (HTTPS ; archive contrôlée par SHA256SUMS) | updates.source / updates.url de kbmc-config (Mises à jour) |
+![Services réseau](images/ports-services-fr.svg)
 
-**Ports de développement (poste de développement seulement, jamais dans l'OVA)**
+### Poste de développement
 
-| Port | Protocole | Service |
+tools/essais/dev-serve.sh, sans alias IP : jamais dans l'OVA.
+
+![Poste de développement](images/ports-dev-fr.svg)
+
+_TCP ━━ · UDP ╍╍ · Autre (série, Bluetooth, local…) ┈┈ — la flèche part de qui ouvre la connexion ; pastille en tirets : optionnel._
+
+## Flux
+
+| Source → Destination | Port | Protocole |
 |---|---|---|
-| 8445 | TCP | Administration (dev-serve.sh, 2e argument) |
-| 9000 + n | TCP | HTTPS de la BMC n (KBMC_DEV_PORTS) |
-| 9100 + n | TCP | SSH de la BMC n |
-| 9200 + n | UDP | IPMI de la BMC n |
-| 8780 | TCP | Serveur d'images des essais (tools/essais/serveur-iso.py) |
+| Poste d'administration → Appliance (IP d'administration) | 443 | TCP |
+| Outils et opérateurs → IP dédiée de chaque BMC — web, Redfish, console virtuelle, téléversement d'image | 443 | TCP |
+| Outils et opérateurs → IP dédiée de chaque BMC _(optionnel)_ — CLI SSH (racadm, SMASH CLP, CLI Lenovo), console série | 22 | TCP |
+| Outils et opérateurs → IP dédiée de chaque BMC _(optionnel)_ — IPMI sur le LAN (RMCP+), Serial over LAN | 623 | UDP |
+| Réseau d'administration et des BMC → Appliance et IP des BMC _(optionnel)_ | — | ICMP |
+| Appliance kbmc → vCenter — API vSphere, dépôt des images sur le datastore (/folder) | 443 | TCP |
+| Appliance kbmc → Hôte ESXi de la VM _(optionnel)_ — console de la VM (ticket WebMKS) | 443 | TCP |
+| Appliance kbmc → Hôte ESXi de la VM _(optionnel)_ — port série réseau de la VM (SOL), déclaré par BMC (1024-65535) | sol_port | TCP |
+| Appliance kbmc → Serveur d'images _(optionnel)_ | 80, 443 | TCP |
+| Appliance kbmc → Serveur d'images _(optionnel)_ | 2049 | TCP |
+| Appliance kbmc → Serveur d'images _(optionnel)_ — portmapper, export NFSv3 | 111 | TCP |
+| Appliance kbmc → Serveur d'images _(optionnel)_ | 445 | TCP |
+| Appliance kbmc → Serveur DHCP _(optionnel)_ — premier démarrage sans adresse fixe | 67 → 68 | UDP |
+| Appliance kbmc → Serveurs DNS _(optionnel)_ | 53 | TCP+UDP |
+| Appliance kbmc → Serveurs NTP _(optionnel)_ | 123 | UDP |
+| Appliance kbmc → Keycloak (OIDC) _(optionnel)_ | 443 | TCP |
+| Appliance kbmc → Contrôleurs Active Directory _(optionnel)_ | 636 | TCP |
+| Appliance kbmc → Contrôleurs Active Directory _(optionnel)_ — StartTLS | 389 | TCP |
+| Appliance kbmc → Serveur SMTP _(optionnel)_ — alertes par e-mail | 587, 465, 25 | TCP |
+| Appliance kbmc → Serveur syslog _(optionnel)_ | 514 | TCP+UDP |
+| Appliance kbmc → Serveur syslog _(optionnel)_ — syslog sur TLS | 6514 | TCP |
+| Appliance kbmc → Source des mises à jour (GitHub, GitLab, HTTP) _(optionnel)_ | 443 | TCP |
+| Appliance kbmc → Source des mises à jour (GitHub, GitLab, HTTP) _(optionnel)_ — serveur HTTP sans TLS (archive contrôlée par SHA256SUMS) | 80 | TCP |
+| Appliance kbmc → Destination des sauvegardes (NAS) _(optionnel)_ — sauvegarde de l'application, SMB 2/3 (smbclient) | 445 | TCP |
+| Appliance kbmc → Destination des sauvegardes (NAS) _(optionnel)_ — sauvegarde de l'application, NFS v3 (libnfs, sans montage) | 2049 | TCP |
+| Appliance kbmc → Destination des sauvegardes (NAS) _(optionnel)_ — portmapper puis service mountd du serveur NFS (port fixé sur le serveur) | 111, mountd | TCP |
+| Appliance kbmc → Destination des sauvegardes (NAS) _(optionnel)_ — sauvegarde de l'application, SFTP (port réglable) | 22 | TCP |
+| Outils et opérateurs → Poste de développement _(optionnel)_ — poste de développement seulement (dev-serve.sh), jamais dans l'OVA | 8445 | TCP |
+| Outils et opérateurs → Poste de développement _(optionnel)_ — HTTPS de la BMC n (KBMC_DEV_PORTS), développement seulement | 9000 + n | TCP |
+| Outils et opérateurs → Poste de développement _(optionnel)_ — SSH de la BMC n, développement seulement | 9100 + n | TCP |
+| Outils et opérateurs → Poste de développement _(optionnel)_ — IPMI de la BMC n, développement seulement | 9200 + n | UDP |
+| Poste de développement → Serveur d'images des essais _(optionnel)_ — tools/essais/serveur-iso.py, développement seulement | 8780 | TCP |
 
-## Annexe : règles de pare-feu
+**À savoir**
 
-Règles prêtes à copier pour un pare-feu placé entre la zone des outils, l'appliance et la zone des hyperviseurs (troisième mode). Adapter les adresses ; retirer les lignes des flux facultatifs non utilisés.
+- Ports des BMC réglables par BMC (bmcs[].services) : le pare-feu de l'appliance suit sans redémarrage.
+- SOL : la règle « remoteSerialPort » du pare-feu de l'hôte ESXi doit être active.
 
-### nftables
+_Logos : Simple Icons (CC0). Les noms et logos cités sont des marques de leurs propriétaires respectifs, utilisés pour désigner les produits._
 
-```nft
-# Pare-feu placé entre la zone des outils, l'appliance kbmc et la zone des hyperviseurs (nftables).
-# Adresses à remplacer : OUTILS (postes et serveurs d'outils), ADMIN (IP d'administration de
-# l'appliance), BMCS (IP dédiées des BMC), APPLIANCE (adresse source de l'appliance), VCENTER, ESXI (hôtes
-# des VM liées), IMAGES (serveurs d'images), SOL (ports série réseau déclarés, sol_port).
-define OUTILS    = { 192.0.2.0/24 }
-define ADMIN     = 198.51.100.10
-define BMCS      = { 198.51.100.21-198.51.100.60 }
-define APPLIANCE = 198.51.100.10
-define VCENTER   = 203.0.113.5
-define ESXI      = { 203.0.113.11, 203.0.113.12 }
-define IMAGES    = { 203.0.113.50 }
-define SOL       = { 50021-50060 }
-
-table inet kbmc {
-  chain transit {
-    type filter hook forward priority 0; policy drop;
-    ct state established,related accept
-    ct state invalid drop
-    # outils -> appliance
-    ip saddr $OUTILS ip daddr $ADMIN tcp dport 443 accept comment "administration HTTPS"
-    ip saddr $OUTILS ip daddr $BMCS tcp dport { 443, 22 } accept comment "BMC : web, Redfish, console, SSH"
-    ip saddr $OUTILS ip daddr $BMCS udp dport 623 accept comment "BMC : IPMI RMCP+, SOL"
-    ip saddr $OUTILS ip daddr { $ADMIN, $BMCS } icmp type echo-request accept
-    # appliance -> hyperviseurs et images
-    ip saddr $APPLIANCE ip daddr $VCENTER tcp dport 443 accept comment "API vSphere, datastore"
-    ip saddr $APPLIANCE ip daddr $ESXI tcp dport 443 accept comment "console WebMKS"
-    ip saddr $APPLIANCE ip daddr $ESXI tcp dport $SOL accept comment "port série réseau des VM (SOL)"
-    ip saddr $APPLIANCE ip daddr $IMAGES tcp dport { 80, 443, 445, 2049, 111 } accept comment "média virtuel"
-    ip saddr $APPLIANCE ip daddr $IMAGES udp dport 111 accept comment "portmapper NFSv3"
-  }
-}
-```
-
-### Table générique
-
-| Source | Destination | Port | Protocole | Action |
-|---|---|---|---|---|
-| Zone des outils | IP d'administration | 443 | TCP | autoriser |
-| Zone des outils | IP des BMC | 443, 22 | TCP | autoriser |
-| Zone des outils | IP des BMC | 623 | UDP | autoriser |
-| Appliance | vCenter | 443 | TCP | autoriser |
-| Appliance | Hôtes ESXi | 443 | TCP | autoriser (console) |
-| Appliance | Hôtes ESXi | sol_port déclarés | TCP | autoriser (SOL, facultatif) |
-| Appliance | Serveurs d'images | 80, 443, 445, 2049, 111 | TCP | autoriser (selon le protocole) |
-| Appliance | Serveurs d'images | 111 | UDP | autoriser (NFSv3) |
-| Appliance | DNS / NTP | 53 / 123 | TCP+UDP / UDP | autoriser |
-| Appliance | Keycloak, contrôleurs AD | 443, 636 | TCP | autoriser (accès centralisé, facultatif) |
-| Appliance | Serveur SMTP, serveur syslog | 587 / 514 | TCP / UDP | autoriser (alertes, journaux, facultatif) |
-| Appliance | Source des mises à jour | 443 | TCP | autoriser (mises à jour, facultatif) |
-| toute source | toute destination | tout | tout | refuser |
-
-
-kbmc — AGPL-3.0-or-later. Les noms de produits cités décrivent une compatibilité ; kbmc n'est affilié à aucun éditeur.
+_Généré par tools/docs/schema-ports.py à partir de tools/docs/ports_data.py._

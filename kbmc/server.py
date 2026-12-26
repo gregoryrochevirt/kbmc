@@ -24,7 +24,7 @@ import time
 
 import uvicorn
 
-from . import admin, alertes, bmcapp, crypto, engine, ipmi, ports, sshd, store
+from . import admin, alertes, bmcapp, crypto, engine, ipmi, ports, sauvegarde, sshd, store
 
 log = logging.getLogger('kbmc')
 
@@ -66,6 +66,7 @@ class Service:
         self.sans_alias = os.environ.get('KBMC_NO_ALIAS') == '1' or bool(self.dev_ports)
         self._verrou = asyncio.Lock()
         self.arret = threading.Event()
+        self.sauvegardes = sauvegarde.Sauvegardes(self.app, self)
 
     # ---------------------------------------------------------------- réseau
     def carte_admin(self) -> str:
@@ -279,6 +280,15 @@ class Service:
             except alertes.ErreurEnvoi as x:
                 log.warning('alertes : %s', x)
 
+    async def surveiller_sauvegarde(self):
+        """Sauvegarde planifiée de l'application : échéance contrôlée toutes les 30 s (sans rattrapage multiple)."""
+        while not self.arret.is_set():
+            await asyncio.sleep(30)
+            try:
+                await asyncio.to_thread(self.sauvegardes.tick)
+            except Exception:  # noqa: BLE001 — une erreur inattendue ne doit pas arrêter le planificateur
+                log.exception('sauvegarde planifiée')
+
     # ---------------------------------------------------------------- démarrage
     async def principal(self):
         self.boucle = asyncio.get_running_loop()
@@ -309,6 +319,7 @@ class Service:
         await self.reconcilier()
         t_alias = asyncio.create_task(self.surveiller_alias())
         t_alertes = asyncio.create_task(self.surveiller_alertes())
+        t_sauvegarde = asyncio.create_task(self.surveiller_sauvegarde())
         t_admin = asyncio.create_task(srv_admin.serve())
         log.info('kbmc : administration https://%s:%s/', hote, port)
         fin = asyncio.Event()
@@ -319,6 +330,7 @@ class Service:
         srv_admin.should_exit = True
         t_alias.cancel()
         t_alertes.cancel()
+        t_sauvegarde.cancel()
         for bid in list(self._obj):
             await self.arreter_bmc(bid, retirer_ip=True)
         await asyncio.wait_for(t_admin, 10)

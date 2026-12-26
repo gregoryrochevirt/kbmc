@@ -1,17 +1,22 @@
-"""Page « Ports » : le tableau des flux (kbmc/ports.py) correspond aux valeurs réelles du code (modèle de
-configuration, pare-feu de l'OVA, ports d'écoute calculés), la documentation générée est à jour, et l'API rend la
-page en français et en anglais."""
-import importlib.util
+"""Page « Ports » : le tableau des flux (tools/docs/ports_data.py, source unique) correspond aux valeurs réelles du code
+(modèle de configuration, pare-feu de l'OVA, ports d'écoute calculés), l'interface charge le composant Ports commun
+et l'API rend les ports ouverts et le relevé interne. Les fichiers générés (schémas, docs, ports-data.js, ports.css)
+sont contrôlés par tools/docs/test_ports_schemas.py (tests communs)."""
 import re
+import sys
 from pathlib import Path
 
 from kbmc import configfile as cf, ports
 
 RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE / 'tools' / 'docs'))
+from ports_data import DONNEES  # noqa: E402
+
+ENTRANTS = ('admin', 'bmc-https', 'bmc-ssh', 'bmc-ipmi')
 
 
 def flux(i):
-    return next(f for f in ports.FLUX if f['id'] == i)
+    return next(f for f in DONNEES['flows'] if f['id'] == i)
 
 
 def test_ports_bmc_egaux_aux_defauts_du_modele():
@@ -20,13 +25,14 @@ def test_ports_bmc_egaux_aux_defauts_du_modele():
     assert flux('bmc-ssh')['port'] == str(s.ssh_port) and flux('bmc-ssh')['proto'] == 'TCP'
     assert flux('bmc-ipmi')['port'] == str(s.ipmi_port) and flux('bmc-ipmi')['proto'] == 'UDP'
     assert flux('vcenter')['port'] == str(cf.Hypervisor.model_fields['port'].default)
+    assert flux('syslog')['port'] == str(cf.Syslog.model_fields['port'].default)
 
 
 def test_pare_feu_ova_egal_au_tableau():
     t = (RACINE / 'appliance' / 'nftables.conf').read_text()
     tcp = set(map(int, re.search(r'set ports_tcp \{[^}]*elements = \{ ([^}]*) \}', t).group(1).split(',')))
     udp = set(map(int, re.search(r'set ports_udp \{[^}]*elements = \{ ([^}]*) \}', t).group(1).split(',')))
-    entrants = {(int(f['port']), f['proto']) for f in ports.FLUX if f['sens'] == 'in' and f['port'].isdigit()}
+    entrants = {(int(flux(i)['port']), flux(i)['proto']) for i in ENTRANTS}
     assert entrants == {(p, 'TCP') for p in tcp} | {(p, 'UDP') for p in udp}
 
 
@@ -41,36 +47,24 @@ def test_ports_ecoute_suivent_la_configuration(app):
     assert ports.ports_ecoute(cfg) == ({22, 443, 8443}, {623})
 
 
-def test_toutes_les_colonnes_dans_les_deux_langues():
-    for langue in ('fr', 'en'):
-        for x in ports.lignes(langue):
-            assert all(str(x[c]).strip() for c in ports.COLONNES), x
-            assert x['proto'] in ('TCP', 'UDP', 'TCP+UDP', 'ICMP')
-    assert ports.lignes('fr')[0]['svc'] != ports.lignes('en')[0]['svc']
-
-
-def test_documentation_generee_a_jour():
-    spec = importlib.util.spec_from_file_location('gen_ports', RACINE / 'tools' / 'docs' / 'ports.py')
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    for chemin, attendu in m.generer().items():
-        assert (RACINE / chemin).read_text(encoding='utf-8') == attendu, \
-            f'{chemin} périmé : relancer python3 tools/docs/ports.py'
+def test_interface_charge_le_composant_commun():
+    """CSP style-src 'self' : feuille ports.css chargée par index.html, données sans CSS ni <style>."""
+    st = RACINE / 'kbmc' / 'static' / 'admin'
+    assert '/static/ports.css' in (st / 'index.html').read_text()
+    js = (st / 'app.js').read_text()
+    assert "'/static/ports-view.js'" in js and "'/static/ports-data.js'" in js and 'PortsView.render' in js
+    data = (st / 'ports-data.js').read_text()
+    assert data.startswith('// Généré') and '<style' not in data and '"css"' not in data
+    assert not re.search(r'\b(nft|iptables|ufw|firewall-cmd|netsh)\b', js[js.index('P.ports'):js.index('P.about')])
 
 
 def test_api_ports(adm):
-    for langue in ('fr', 'en'):
-        r = adm.get(f'/api/ports?langue={langue}')
-        assert r.status_code == 200, r.text
-        d = r.json()
-        assert len(d['flux']) == len(ports.FLUX) and len(d['modes']) == 3
-        for m in d['modes']:
-            s = adm.get(m['svg'] + '&theme=sombre')
-            assert s.status_code == 200 and s.headers['content-type'] == 'image/svg+xml' and '<svg' in s.text
-        assert d['ecoutes'] == {'tcp': [22, 443], 'udp': [623]}
-        assert 'table inet kbmc' in d['nftables']
-    assert adm.get('/api/ports?langue=de').status_code == 400
-    assert adm.get('/api/ports/autre.svg').status_code == 404
+    r = adm.get('/api/ports')
+    assert r.status_code == 200, r.text
+    assert r.json() == {'ecoutes': {'tcp': [22, 443], 'udp': [623]}}
+    for f in ('ports-view.js', 'ports-data.js', 'ports.css'):
+        assert adm.get(f'/static/{f}').status_code == 200, f
+    assert adm.get('/api/ports/alias.svg').status_code == 404
 
 
 SS_APPLIANCE = '''\

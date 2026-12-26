@@ -27,14 +27,10 @@ def donnees_longues():
 
 
 CAS = [(n, lg, d) for n in ('architecture', 'liaisons', 'flux') for lg in ('fr', 'en')
-       for d in ('exemple', 'longues')] + \
-      [(f'ports-{m}', lg, 'exemple') for m in ('alias', 'vlan', 'pare-feu') for lg in ('fr', 'en')]
+       for d in ('exemple', 'longues')]
 
 
 def rendu(nom, langue, jeu):
-    if nom.startswith('ports-'):
-        from kbmc import ports
-        return ports.schema(nom[6:], langue, 'clair')
     d = schemas.exemple() if jeu == 'exemple' else donnees_longues()
     return getattr(schemas, nom)(d, langue, 'clair')
 
@@ -66,8 +62,6 @@ def test_liens_relies_aux_deux_bouts(nom, langue, jeu):
         assert sur_bord(a, boites[de]), f'{nom} : départ {a} hors du bord de « {de} »'
         assert sur_bord(b, boites[vers]), f'{nom} : arrivée {b} hors du bord de « {vers} »'
         assert e.get('marker-end') == 'url(#k-fl)'
-        if nom.startswith('ports-'):
-            assert ('k-tcp' in e.get('class')) != ('k-udp' in e.get('class')), e.get('class')
     # aucune boîte isolée : chaque boîte touche au moins un lien
     reliees = {e.get('data-de') for e in liens} | {e.get('data-vers') for e in liens}
     isolees = set(boites) - reliees

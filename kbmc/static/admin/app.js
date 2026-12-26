@@ -53,12 +53,10 @@ const T = {
     erreurs: 'Erreurs récentes du service', services: 'Services', on: 'allumée', off: 'éteinte', inconnu: 'inconnu',
     mdp_differents: 'Les deux mots de passe diffèrent.', session_expiree: 'Session expirée : reconnectez-vous.',
     media_telechargement: 'téléchargement', media_depot: 'dépôt sur le datastore', media_montage: 'montage', media_erreur: 'erreur',
-    ports_releve: 'Relevé interne des ports en écoute', ports_releve_p: 'Sockets en écoute relevées dans l\'appliance à l\'ouverture de la page, comparées aux ports du tableau (adresses de bouclage exclues). Lecture seule.',
-    rafraichir_releve: 'Relever', releve_conforme: 'Conforme au tableau des ports', releve_manquants: 'Attendus mais absents', releve_inattendus: 'En écoute hors du tableau', processus: 'Processus', adresse_locale: 'Adresse locale',
-    ports: 'Ports', a_propos: 'À propos', service: 'Service', ports_intro: 'Flux réseau de l\'appliance, relevés dans le code et contrôlés sur l\'appliance (ss -tulpn). Trait plein : TCP ; tirets : UDP. Chaque flèche va de l\'initiateur de la connexion vers le port d\'écoute.',
-    ports_modes: 'Modes de déploiement', ports_flux: 'Tableau des flux', ports_ouverts: 'Ports ouverts actuellement par le pare-feu de l\'appliance',
-    ports_annexe: 'Annexe : règles de pare-feu', ports_annexe_p: 'Règles prêtes à copier pour un pare-feu placé entre la zone des outils, l\'appliance et la zone des hyperviseurs. Adapter les adresses ; retirer les lignes des flux facultatifs non utilisés.',
-    nftables: 'nftables', generique: 'Table générique', copier: 'Copier', copie: 'Copié.',
+    ports_releve: 'Relevé interne des ports en écoute', ports_releve_p: 'Sockets en écoute relevées dans l\'appliance à l\'ouverture de la page, comparées aux ports ouverts ci-dessus (adresses de bouclage exclues). Lecture seule.',
+    rafraichir_releve: 'Relever', releve_conforme: 'Conforme aux ports ouverts', releve_manquants: 'Attendus mais absents', releve_inattendus: 'En écoute hors des ports ouverts', processus: 'Processus', adresse_locale: 'Adresse locale',
+    ports: 'Ports', a_propos: 'À propos', service: 'Service',
+    ports_ouverts: 'Ports ouverts actuellement par le pare-feu de l\'appliance',
     ap_desc: 'Simulateur de BMC : fait passer des machines virtuelles pour des serveurs physiques, chacune avec sa BMC sur une IP dédiée.',
     ap_version: 'Version', ap_ova: 'Appliance (OVA)', ap_construite: 'construite le {0}', ap_auteurs: 'Auteurs', ap_licence: 'Licence',
     ap_licence_lien: 'texte complet de la licence', ap_source: 'Code source', ap_source_lien: 'archive du code source de cette version',
@@ -109,11 +107,37 @@ const T = {
     verifier_chaine: 'Vérifier la chaîne', chaine_ok: 'Chaîne intègre : {0} entrées.', chaine_ko: 'Chaîne rompue à l\'entrée {0} ({1} entrées intègres avant).',
     sso: 'Se connecter avec Keycloak', ou: 'ou', compte_info: 'Compte {0} : rôle et mot de passe gérés par {1}.',
     et_code: 'Code d\'enrôlement', et_compte: 'Compte administrateur', et_totp: 'Double authentification', et_machine: 'Machine', et_acces: 'Accès centralisé', et_fin: 'Terminé',
+    // sauvegarde de l'application (.kbak)
+    appbackup: 'Sauvegarde de l\'application',
+    sv_intro: 'La sauvegarde de l\'application (fichier .kbak chiffré) remet l\'appliance exactement dans son état : base complète, BMC déclarées avec leurs IP dédiées, comptes, certificats et clés SSH, hyperviseurs et leurs empreintes, clé maîtresse des secrets, comptes et TOTP, jetons d\'API, accès centralisé, alertes et syslog, journal d\'audit et journaux, index du cache de médias (les images restent sur le datastore).',
+    sv_pas_config: 'Ce n\'est pas le fichier de configuration (page Configuration) : celui-ci décrit les réglages choisis pour reproduire une installation, sans l\'historique, les journaux, les comptes ni les clés de l\'appliance.',
+    sv_etat: 'État', sv_derniere: 'Dernière tentative', sv_reussie: 'Dernière réussite', sv_prochaine: 'Prochaine sauvegarde planifiée', sv_aucune: 'aucune',
+    sv_lancer: 'Sauvegarder maintenant', sv_lancee: 'Sauvegarde créée : {0}', sv_planif: 'Sauvegarde planifiée', sv_actif: 'Activer la sauvegarde planifiée',
+    sv_frequence: 'Fréquence', sv_quotidienne: 'quotidienne', sv_hebdomadaire: 'hebdomadaire', sv_jour: 'Jour (hebdomadaire)',
+    sv_j0: 'lundi', sv_j1: 'mardi', sv_j2: 'mercredi', sv_j3: 'jeudi', sv_j4: 'vendredi', sv_j5: 'samedi', sv_j6: 'dimanche',
+    sv_heure: 'Heure (heure de l\'appliance)', sv_retention: 'Fichiers gardés sur la destination', sv_destination: 'Destination', sv_type: 'Type',
+    d_smb: 'SMB 2/3 (NAS, serveur Windows)', d_nfs: 'NFS v3', d_sftp: 'SFTP', sv_hote: 'Serveur (nom DNS ou IP)', sv_partage: 'Partage',
+    sv_export: 'Export NFS', sv_chemin: 'Dossier (facultatif)', sv_util: 'Utilisateur', sv_domaine: 'Domaine (facultatif)', sv_mdp: 'Mot de passe de la destination',
+    sv_phrase: 'Phrase de passe des sauvegardes (12 caractères au moins)', sv_phrase2: 'Confirmation de la phrase de passe',
+    sv_phrase_aide: 'Gardée chiffrée sur l\'appliance pour les sauvegardes planifiées, jamais réaffichée. À conserver aussi hors de l\'appliance : sans elle, une sauvegarde ne peut pas être restaurée.',
+    sv_phrases_diff: 'Les deux phrases de passe diffèrent.', sv_tester: 'Tester la destination', sv_test_ok: 'Destination joignable : écriture, relecture, liste et suppression réussies ({0}).',
+    sv_locales: 'Sauvegardes sur l\'appliance', sv_locales_aide: 'Les {0} dernières sauvegardes de l\'appliance, les fichiers envoyés et la sauvegarde automatique faite avant chaque restauration.',
+    sv_distantes: 'Sauvegardes sur la destination', sv_lister: 'Lister', sv_cree: 'Créée le', sv_hote_src: 'Appliance', sv_origine: 'Origine',
+    sv_origine_local: 'appliance', sv_origine_recu: 'envoyé', sv_restaurer: 'Restaurer', sv_apercu: 'Aperçu', sv_envoyer: 'Envoyer un fichier .kbak',
+    sv_restau_titre: 'Restaurer une sauvegarde', sv_restau_aide: 'Contrôles : appli kbmc, version inférieure ou égale à la version installée, phrase de passe, intégrité (SHA-256 de chaque élément). L\'état courant est sauvegardé automatiquement avant la restauration. Les BMC reviennent avec leurs IP dédiées et leurs certificats ; la session est fermée.',
+    sv_restau_ok: 'Restauration terminée (sauvegarde du {0}, kbmc {1}, appliance {2}). État précédent sauvegardé : {3}. Se connecter avec un compte de la sauvegarde.',
+    sv_confirmer: 'Restaurer {0} ? L\'état actuel de l\'appliance sera remplacé.', sv_elements: '{0} éléments, {1}',
+    sv_ports: 'Flux sortants vers la destination : SMB 445/TCP, NFS 2049/TCP et 111/TCP (portmapper), SFTP 22/TCP (page Ports).',
+    sv_echec: 'échec', sv_ok: 'réussie', sv_source: 'Source', sv_src_fichier: 'Fichier .kbak', sv_src_dest: 'Destination (NAS)', sv_choisir: 'Sauvegarde',
+    sv_planifiee: 'planifiée', sv_manuelle: 'manuelle', sv_locale: 'sur l\'appliance seulement', sv_phrase_definie: 'Phrase de passe enregistrée',
+    et_restaurer: 'Restaurer une sauvegarde', et_sauvegarde: 'Sauvegarde planifiée',
+    as_restau_aide: 'Appliance de remplacement : restaurer une sauvegarde .kbak remet tout l\'état (comptes compris). Sinon, passer à l\'étape suivante.',
+    as_sauv_aide: 'Proposé : sauvegarde quotidienne à 02:00 vers un NAS (SMB, NFS ou SFTP), 14 fichiers gardés. Modifiable ensuite dans Administration › Sauvegarde de l\'application.',
     garder: 'Garder ces valeurs', passer: 'Passer', ouvrir_admin: 'Ouvrir l\'administration', continuer: 'Continuer',
     fin_aide: 'Adresse : {0} — compte : {1} — double authentification : {2}.', oui: 'oui', non: 'non',
     compte_cree_ok: 'Compte administrateur créé.', abr_j: 'j', adresse_ip: 'Adresse',
     acces_aide: 'Facultatif : Keycloak et Active Directory se règlent aussi plus tard dans Accès & sécurité.',
-    ap_retour: 'Retour', ap_non_affil: 'Les noms de produits cités décrivent une compatibilité ; kbmc n\'est affilié à aucun éditeur et ne reprend ni leurs logos, ni leurs images, ni leur code.',
+    ap_retour: 'Retour', ap_non_affil: 'Les noms de produits cités décrivent une compatibilité ; kbmc n\'est affilié à aucun éditeur et ne reprend ni les logos, ni les images, ni le code des constructeurs de serveurs. Les noms et logos cités (page Ports : logos Simple Icons, CC0) sont des marques de leurs propriétaires respectifs.',
   },
   en: {
     connexion: 'Sign in', utilisateur: 'User', mdp: 'Password', entrer: 'Sign in', deconnexion: 'Sign out',
@@ -160,12 +184,10 @@ const T = {
     erreurs: 'Recent service errors', services: 'Services', on: 'on', off: 'off', inconnu: 'unknown',
     mdp_differents: 'The two passwords differ.', session_expiree: 'Session expired: sign in again.',
     media_telechargement: 'downloading', media_depot: 'uploading to the datastore', media_montage: 'mounting', media_erreur: 'error',
-    ports_releve: 'Internal listing of listening ports', ports_releve_p: 'Listening sockets read inside the appliance when the page opens, compared with the ports of the table (loopback addresses excluded). Read only.',
-    rafraichir_releve: 'Read again', releve_conforme: 'Matches the port table', releve_manquants: 'Expected but missing', releve_inattendus: 'Listening outside the table', processus: 'Process', adresse_locale: 'Local address',
-    ports: 'Ports', a_propos: 'About', service: 'Service', ports_intro: 'Network flows of the appliance, taken from the code and checked on the appliance (ss -tulpn). Solid line: TCP; dashes: UDP. Each arrow goes from the side that opens the connection to the listening port.',
-    ports_modes: 'Deployment modes', ports_flux: 'Flow table', ports_ouverts: 'Ports currently opened by the appliance firewall',
-    ports_annexe: 'Appendix: firewall rules', ports_annexe_p: 'Ready-to-copy rules for a firewall placed between the tools zone, the appliance and the hypervisor zone. Adjust the addresses; remove the lines of optional flows you do not use.',
-    nftables: 'nftables', generique: 'Generic table', copier: 'Copy', copie: 'Copied.',
+    ports_releve: 'Internal listing of listening ports', ports_releve_p: 'Listening sockets read inside the appliance when the page opens, compared with the open ports above (loopback addresses excluded). Read only.',
+    rafraichir_releve: 'Read again', releve_conforme: 'Matches the open ports', releve_manquants: 'Expected but missing', releve_inattendus: 'Listening outside the open ports', processus: 'Process', adresse_locale: 'Local address',
+    ports: 'Ports', a_propos: 'About', service: 'Service',
+    ports_ouverts: 'Ports currently opened by the appliance firewall',
     ap_desc: 'BMC simulator: makes virtual machines look like physical servers, each with its own BMC on a dedicated IP.',
     ap_version: 'Version', ap_ova: 'Appliance (OVA)', ap_construite: 'built on {0}', ap_auteurs: 'Authors', ap_licence: 'License',
     ap_licence_lien: 'full license text', ap_source: 'Source code', ap_source_lien: 'source code archive of this version',
@@ -215,11 +237,37 @@ const T = {
     verifier_chaine: 'Verify the chain', chaine_ok: 'Chain intact: {0} entries.', chaine_ko: 'Chain broken at entry {0} ({1} intact entries before).',
     sso: 'Sign in with Keycloak', ou: 'or', compte_info: 'Account {0}: role and password managed by {1}.',
     et_code: 'Enrolment code', et_compte: 'Administrator account', et_totp: 'Two-factor authentication', et_machine: 'Machine', et_acces: 'Central access', et_fin: 'Done',
+    // application backup (.kbak)
+    appbackup: 'Application backup',
+    sv_intro: 'The application backup (encrypted .kbak file) puts the appliance back exactly as it was: full database, declared BMCs with their dedicated IPs, accounts, certificates and SSH keys, hypervisors and their fingerprints, the master key of the secrets, accounts and TOTP, API tokens, central access, alerts and syslog, audit log and logs, media cache index (the images stay on the datastore).',
+    sv_pas_config: 'It is not the configuration file (Configuration page): that file describes the chosen settings to reproduce an installation, without the history, logs, accounts or keys of the appliance.',
+    sv_etat: 'Status', sv_derniere: 'Last attempt', sv_reussie: 'Last success', sv_prochaine: 'Next scheduled backup', sv_aucune: 'none',
+    sv_lancer: 'Back up now', sv_lancee: 'Backup created: {0}', sv_planif: 'Scheduled backup', sv_actif: 'Enable the scheduled backup',
+    sv_frequence: 'Frequency', sv_quotidienne: 'daily', sv_hebdomadaire: 'weekly', sv_jour: 'Day (weekly)',
+    sv_j0: 'Monday', sv_j1: 'Tuesday', sv_j2: 'Wednesday', sv_j3: 'Thursday', sv_j4: 'Friday', sv_j5: 'Saturday', sv_j6: 'Sunday',
+    sv_heure: 'Time (appliance time)', sv_retention: 'Files kept on the destination', sv_destination: 'Destination', sv_type: 'Type',
+    d_smb: 'SMB 2/3 (NAS, Windows server)', d_nfs: 'NFS v3', d_sftp: 'SFTP', sv_hote: 'Server (DNS name or IP)', sv_partage: 'Share',
+    sv_export: 'NFS export', sv_chemin: 'Folder (optional)', sv_util: 'User', sv_domaine: 'Domain (optional)', sv_mdp: 'Destination password',
+    sv_phrase: 'Backup passphrase (at least 12 characters)', sv_phrase2: 'Confirm the passphrase',
+    sv_phrase_aide: 'Kept encrypted on the appliance for scheduled backups, never shown again. Keep it outside the appliance too: without it, a backup cannot be restored.',
+    sv_phrases_diff: 'The two passphrases differ.', sv_tester: 'Test the destination', sv_test_ok: 'Destination reachable: write, read back, list and delete succeeded ({0}).',
+    sv_locales: 'Backups on the appliance', sv_locales_aide: 'The last {0} backups of the appliance, uploaded files and the automatic backup made before each restore.',
+    sv_distantes: 'Backups on the destination', sv_lister: 'List', sv_cree: 'Created', sv_hote_src: 'Appliance', sv_origine: 'Origin',
+    sv_origine_local: 'appliance', sv_origine_recu: 'uploaded', sv_restaurer: 'Restore', sv_apercu: 'Preview', sv_envoyer: 'Upload a .kbak file',
+    sv_restau_titre: 'Restore a backup', sv_restau_aide: 'Checks: kbmc application, version lower than or equal to the installed version, passphrase, integrity (SHA-256 of every item). The current state is backed up automatically before the restore. BMCs come back with their dedicated IPs and certificates; the session is closed.',
+    sv_restau_ok: 'Restore finished (backup of {0}, kbmc {1}, appliance {2}). Previous state saved: {3}. Sign in with an account of the backup.',
+    sv_confirmer: 'Restore {0}? The current state of the appliance will be replaced.', sv_elements: '{0} items, {1}',
+    sv_ports: 'Outbound flows to the destination: SMB 445/TCP, NFS 2049/TCP and 111/TCP (portmapper), SFTP 22/TCP (Ports page).',
+    sv_echec: 'failed', sv_ok: 'succeeded', sv_source: 'Source', sv_src_fichier: '.kbak file', sv_src_dest: 'Destination (NAS)', sv_choisir: 'Backup',
+    sv_planifiee: 'scheduled', sv_manuelle: 'manual', sv_locale: 'on the appliance only', sv_phrase_definie: 'Passphrase saved',
+    et_restaurer: 'Restore a backup', et_sauvegarde: 'Scheduled backup',
+    as_restau_aide: 'Replacement appliance: restoring a .kbak backup brings back the whole state (accounts included). Otherwise, go to the next step.',
+    as_sauv_aide: 'Suggested: daily backup at 02:00 to a NAS (SMB, NFS or SFTP), 14 files kept. Can be changed later in Administration › Application backup.',
     garder: 'Keep these values', passer: 'Skip', ouvrir_admin: 'Open administration', continuer: 'Continue',
     fin_aide: 'Address: {0} — account: {1} — two-factor authentication: {2}.', oui: 'yes', non: 'no',
     compte_cree_ok: 'Administrator account created.', abr_j: 'd', adresse_ip: 'Address',
     acces_aide: 'Optional: Keycloak and Active Directory can also be set later in Access & security.',
-    ap_retour: 'Back', ap_non_affil: 'Product names describe compatibility only; kbmc is not affiliated with any vendor and uses none of their logos, images or code.',
+    ap_retour: 'Back', ap_non_affil: 'Product names describe compatibility only; kbmc is not affiliated with any vendor and uses none of the server vendors\' logos, images or code. Names and logos shown (Ports page: Simple Icons logos, CC0) are trademarks of their respective owners.',
   },
 };
 const t = (k, ...a) => String(T[langue][k] ?? k).replace(/\{(\d)\}/g, (_, i) => a[i] ?? '');
@@ -292,7 +340,7 @@ function blocQr(r) {
 // Frise des étapes de l'assistant « Premier démarrage » (étape sans objet retirée, ordre commun).
 function frise(courante) {
   if (PUB.installation) sessionStorage.setItem('kbmc-avec-code', '1');     // étape « code » gardée jusqu'à « Terminé »
-  const et = [...(sessionStorage.getItem('kbmc-avec-code') ? ['code'] : []), 'compte', 'totp', 'machine', 'acces', 'fin'];
+  const et = [...(sessionStorage.getItem('kbmc-avec-code') ? ['code'] : []), 'restaurer', 'compte', 'totp', 'machine', 'acces', 'sauvegarde', 'fin'];
   return `<ol class="frise">${et.map(e => `<li class="${e === courante ? 'actif' : ''}">${t('et_' + e)}</li>`).join('')}</ol>`;
 }
 function carteConnexion(contenu, pied = '', etape = '') {
@@ -304,7 +352,7 @@ function carteConnexion(contenu, pied = '', etape = '') {
 }
 async function entrer(d, info = '') {
   csrf = d.csrf; moi = await api('GET', '/api/moi');
-  ecran = moi.mdp_ovf && !sessionStorage.getItem('kbmc-mdp-ovf-plus-tard') ? { type: 'mdp_ovf' } : moi.assistant ? { type: 'machine', info } : null;
+  ecran = moi.mdp_ovf && !sessionStorage.getItem('kbmc-mdp-ovf-plus-tard') ? { type: 'mdp_ovf' } : moi.assistant ? { type: 'restaurer', suite: 'machine', reprise: { info } } : null;
   if (ecran) { pageConnexion(); if (info) $('#info').textContent = info; return; }
   location.hash = '#/tableau'; await rendre(); if (info) message(info, 'ok');
 }
@@ -312,6 +360,8 @@ function pageConnexion() {
   const erreur = e => { $('#err').textContent = e.message; };
   if (ecran && ecran.type === 'machine') return assistantMachine(erreur);
   if (ecran && ecran.type === 'acces') return assistantAcces(erreur);
+  if (ecran && ecran.type === 'restaurer') return assistantRestaurer(erreur);
+  if (ecran && ecran.type === 'sauvegarde') return assistantSauvegarde(erreur);
   if (ecran && ecran.type === 'fin') return assistantFin(erreur);
   if (ecran && ecran.type === 'mdp_ovf') {
     carteConnexion(`<h2>${t('changer_mdp')}</h2><p class="aide">${t('mdp_ovf_aide')}</p><form id="f">
@@ -319,13 +369,13 @@ function pageConnexion() {
       <label>${t('nouveau_mdp')}</label><input id="m1" type="password" autocomplete="new-password" required>
       <label>${t('confirmer')}</label><input id="m2" type="password" autocomplete="new-password" required>
       <div class="actions"><button>${t('changer_mdp')}</button><button type="button" class="second" id="b-tard">${t('plus_tard')}</button></div></form>`);
-    $('#b-tard').onclick = () => { sessionStorage.setItem('kbmc-mdp-ovf-plus-tard', '1'); ecran = moi.assistant ? { type: 'machine' } : null; if (ecran) return pageConnexion(); location.hash = '#/tableau'; rendre(); };
+    $('#b-tard').onclick = () => { sessionStorage.setItem('kbmc-mdp-ovf-plus-tard', '1'); ecran = moi.assistant ? { type: 'restaurer', suite: 'machine' } : null; if (ecran) return pageConnexion(); location.hash = '#/tableau'; rendre(); };
     $('#f').onsubmit = async ev => {
       ev.preventDefault();
       try {
         if ($('#m1').value !== $('#m2').value) throw new Error(t('mdp_differents'));
         await api('POST', '/api/moi/mot-de-passe', { actuel: $('#a0').value, nouveau: $('#m1').value });
-        if (moi.assistant) { ecran = { type: 'machine' }; pageConnexion(); $('#info').textContent = t('mdp_change'); return; }
+        if (moi.assistant) { ecran = { type: 'restaurer', suite: 'machine' }; pageConnexion(); $('#info').textContent = t('mdp_change'); return; }
         ecran = null; location.hash = '#/tableau'; await rendre(); message(t('mdp_change'), 'ok');
       } catch (e) { erreur(e); }
     };
@@ -369,10 +419,13 @@ function pageConnexion() {
   if (PUB.installation) {
     carteConnexion(`<h2>${t('premier_acces')}</h2><p class="aide">${t('code_aide')}</p><form id="f">
       <label>${t('code')}</label><input id="code" class="mono" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" required autofocus>
-      <div class="actions"><button>${t('continuer')}</button></div></form>`, '', 'code');
+      <div class="actions"><button>${t('continuer')}</button><button type="button" class="second" id="b-restau">${t('et_restaurer')}</button></div></form>`, '', 'code');
     $('#f').onsubmit = async ev => {
       ev.preventDefault();
       try { ecran = { type: 'compte', ...(await api('POST', '/api/installation/debut', { code: lu('code') })) }; pageConnexion(); } catch (e) { erreur(e); }
+    };
+    $('#b-restau').onclick = async () => {
+      try { const r = await api('POST', '/api/installation/debut', { code: lu('code') }); ecran = { type: 'restaurer', jeton: r.jeton, suite: 'compte', reprise: r }; pageConnexion(); } catch (e) { erreur(e); }
     };
     return;
   }
@@ -422,13 +475,13 @@ function assistantAcces(erreur) {
     <h3>${t('ad_titre')}</h3><label>${t('serveurs_ldap')}</label><input id="as" placeholder="ldaps://dc01.exemple.lan:636">
     <label>${t('base_dn')}</label><input id="ab"><label>${t('bind_user')}</label><input id="au"><label>${t('bind_mdp')}</label><input id="ap" type="password" autocomplete="off">
     <div class="actions"><button>${t('enregistrer')}</button><button type="button" class="second" id="b-passer">${t('passer')}</button></div></form>`, '', 'acces');
-  $('#b-passer').onclick = () => { ecran = { type: 'fin' }; pageConnexion(); };
+  $('#b-passer').onclick = () => { ecran = { type: 'sauvegarde' }; pageConnexion(); };
   $('#f').onsubmit = async ev => {
     ev.preventDefault();
     const d = {};
     if (lu('oi')) d.oidc = { enabled: true, issuer: lu('oi'), client_id: lu('oc') || 'kbmc', client_secret: $('#os').value };
     if (lu('as')) d.ad = { enabled: true, servers: liste(lu('as')), base_dn: lu('ab'), bind_user: lu('au'), bind_password: $('#ap').value };
-    try { if (d.oidc || d.ad) await api('PUT', '/api/v1/setup/access', d); ecran = { type: 'fin' }; pageConnexion(); } catch (e) { erreur(e); }
+    try { if (d.oidc || d.ad) await api('PUT', '/api/v1/setup/access', d); ecran = { type: 'sauvegarde' }; pageConnexion(); } catch (e) { erreur(e); }
   };
 }
 function assistantFin(erreur) {
@@ -447,7 +500,7 @@ function assistantFin(erreur) {
 const NAV = [['exploitation'], ['tableau', 'reader'], ['bmcs', 'reader'], ['nouvelle', 'operator'], ['medias', 'reader'],
   ['requetes', 'reader'], ['schema', 'reader'], ['hyperviseurs', 'reader'],
   ['administration'], ['access', 'admin'], ['settings', 'admin'], ['system', 'reader'], ['updates', 'reader'], ['config', 'admin'],
-  ['alerts', 'admin'], ['logs', 'admin'], ['audit', 'reader'], ['ports', 'reader']];
+  ['appbackup', 'admin'], ['alerts', 'admin'], ['logs', 'admin'], ['audit', 'reader'], ['ports', 'reader']];
 const ALIAS = { comptes: 'access', 'a-propos': 'about' };
 function menuUtilisateur() {
   const th = document.documentElement.getAttribute('data-theme') || 'auto', lg = langue;
@@ -489,6 +542,11 @@ P.tableau = async () => {
       <tr><th>${t('hyperviseurs')}</th><td>${e.hyperviseurs.map(h => esc(h.adresse)).join(', ') || '—'}</td></tr>
       <tr><th>${t('bmcs')}</th><td>${e.bmcs.length}</td></tr>
       <tr><th>${t('medias')}</th><td>${octets(e.cache.utilise)} / ${octets(e.cache.libre)} libres</td></tr></table></div>
+    ${e.sauvegarde ? `<div class="carte"><h2>${t('appbackup')}</h2><table class="cv">
+      <tr><th>${t('sv_reussie')}</th><td>${etatSauvegarde(e.sauvegarde.reussie)}</td></tr>
+      ${e.sauvegarde.derniere && !e.sauvegarde.derniere.ok ? `<tr><th>${t('sv_derniere')}</th><td>${etatSauvegarde(e.sauvegarde.derniere)}</td></tr>` : ''}
+      <tr><th>${t('sv_prochaine')}</th><td>${e.sauvegarde.prochaine ? date(e.sauvegarde.prochaine) : t('sv_aucune')}</td></tr></table>
+</div>` : ''}
     ${e.erreurs.length ? `<div class="carte"><h2>${t('erreurs')}</h2><table>${e.erreurs.slice().reverse().map(x => `<tr><td>${date(x.ts)}</td><td>${esc(x.objet)}</td><td>${esc(x.message)}</td></tr>`).join('')}</table></div>` : ''}</div>
     <h2>${t('bmcs')}</h2>${cartesBmc(e.bmcs)}
     <h2 class="mt20">${t('schema')}</h2><div class="schema"><img alt="" src="/api/schemas/liaisons.svg?langue=${langue}&amp;theme=${themeEffectif()}&amp;t=${Date.now()}"></div>`;
@@ -696,6 +754,154 @@ P.config = async () => {
 };
 
 // ------------------------------------------------------------------ Mon compte
+// ------------------------------------------------------------------ sauvegarde de l'application (.kbak, norme commune)
+// Formulaire de destination (SMB, NFS, SFTP) commun à la page et à l'assistant ; préfixe des identifiants des champs.
+function formDestination(p, d = {}, mdpDefini = false) {
+  const ty = d.type || 'smb';
+  return `<div class="ligne-champs"><div><label for="${p}-ty">${t('sv_type')}</label><select id="${p}-ty">${['smb', 'nfs', 'sftp'].map(x => `<option value="${x}" ${x === ty ? 'selected' : ''}>${t('d_' + x)}</option>`).join('')}</select></div>
+    <div>${champ(p + '-h', t('sv_hote'), d.hote || '')}</div></div>
+    <div class="ligne-champs"><div data-pour="smb">${champ(p + '-pa', t('sv_partage'), d.partage || '')}</div><div data-pour="nfs">${champ(p + '-ex', t('sv_export'), d.export || '')}</div>
+    <div data-pour="sftp">${champ(p + '-po', t('port'), d.port || 22, 'number')}</div><div>${champ(p + '-ch', t('sv_chemin'), d.chemin || '')}</div></div>
+    <div class="ligne-champs" data-pour="smb sftp"><div>${champ(p + '-u', t('sv_util'), d.utilisateur || '')}</div><div data-pour="smb">${champ(p + '-do', t('sv_domaine'), d.domaine || '')}</div>
+    <div>${champ(p + '-m', t('sv_mdp'), '', 'secret', { ph: mdpDefini ? t('inchange') : '' })}</div></div>`;
+}
+function brancherDestination(p) {
+  const sel = $('#' + p + '-ty'), zone = sel.closest('form');
+  const maj = () => $$('[data-pour]', zone).forEach(e => { e.hidden = !e.dataset.pour.split(' ').includes(sel.value); });
+  sel.onchange = maj; maj();
+}
+const luDestination = p => ({ type: lu(p + '-ty'), hote: lu(p + '-h'), partage: lu(p + '-pa'), export: lu(p + '-ex'), port: Number(lu(p + '-po') || 22),
+  chemin: lu(p + '-ch'), utilisateur: lu(p + '-u'), domaine: lu(p + '-do') });
+const etatSauvegarde = r => !r ? t('sv_aucune') : `${date(r.ts)} — ${r.ok ? `<span class="etat-ok">${t('sv_ok')}</span>` : `<span class="etat-ko">${t('sv_echec')}</span>`}${r.fichier ? ` <span class="mono">${esc(r.fichier)}</span>` : ''}${r.ok ? '' : ` — ${esc(langue === 'en' ? r.erreur_en || r.erreur : r.erreur)}`}`;
+// Envoi d'un fichier .kbak (corps brut) ; en-tête X-Kbmc-Setup pendant l'assistant sans compte.
+async function envoyerKbak(url, f, setup = '') {
+  const h = { 'X-Kbmc': csrf, 'X-Kbmc-Langue': langue, 'Content-Type': 'application/octet-stream', 'X-Kbmc-Fichier': f.name };
+  if (setup) h['X-Kbmc-Setup'] = setup;
+  const x = await fetch(url, { method: 'POST', headers: h, body: f });
+  const d = await x.json().catch(() => ({})); if (!x.ok) throw new Error(d.erreur || `HTTP ${x.status}`); return d;
+}
+const resumeApercu = r => `<p>${esc(r.entete.app)} ${esc(r.entete.version)} — ${esc(r.entete.host)} — ${esc(r.entete.created)}<br>${t('sv_elements', r.elements.length, octets(r.elements.reduce((a, e) => a + e.taille, 0)))}</p>
+  <details><summary>${t('detail')}</summary><pre class="code">${esc(r.elements.map(e => `${e.chemin}  ${e.taille}`).join('\n'))}</pre></details>`;
+function apresRestauration(r) {
+  moi = null; csrf = ''; ecran = null; sessionStorage.removeItem('kbmc-avec-code');
+  const txt = t('sv_restau_ok', r.entete.created, r.entete.version, r.entete.host, r.avant || '—');
+  return fetch('/api/v1/auth/methods').then(x => x.json()).then(p => { PUB = p; location.hash = '#/tableau'; rendre(); $('#info').textContent = txt; });
+}
+P.appbackup = async () => {
+  const b = await api('GET', '/api/v1/appbackup'), r = b.settings, s = b.status;
+  const jours = [0, 1, 2, 3, 4, 5, 6].map(j => `<option value="${j}" ${j === r.jour ? 'selected' : ''}>${t('sv_j' + j)}</option>`).join('');
+  $('#page').innerHTML = `<h1>${t('appbackup')}</h1><div class="message">${t('sv_intro')}<br>${t('sv_pas_config')}</div>
+    <div class="grille"><div class="carte"><h2>${t('sv_etat')}</h2><table class="cv">
+      <tr><th>${t('sv_derniere')}</th><td>${etatSauvegarde(s.derniere)}</td></tr><tr><th>${t('sv_reussie')}</th><td>${etatSauvegarde(s.reussie)}</td></tr>
+      <tr><th>${t('sv_prochaine')}</th><td>${s.prochaine ? date(s.prochaine) : t('sv_aucune')}</td></tr>
+      <tr><th>${t('sv_destination')}</th><td class="mono">${esc(s.destination || '—')}</td></tr></table>
+      <div class="actions"><button id="b-run">${t('sv_lancer')}</button></div></div>
+    <div class="carte"><h2>${t('sv_planif')}</h2><form id="f-sv">${caseCoche('sv-a', t('sv_actif'), r.actif)}
+      <div class="ligne-champs"><div><label for="sv-f">${t('sv_frequence')}</label><select id="sv-f">${['quotidienne', 'hebdomadaire'].map(x => `<option value="${x}" ${x === r.frequence ? 'selected' : ''}>${t('sv_' + x)}</option>`).join('')}</select></div>
+      <div><label for="sv-j">${t('sv_jour')}</label><select id="sv-j">${jours}</select></div><div>${champ('sv-hh', t('sv_heure'), r.heure, 'time')}</div>
+      <div>${champ('sv-r', t('sv_retention'), r.retention, 'number')}</div></div>
+      <h3>${t('sv_destination')}</h3>${formDestination('sv', r.destination, r.mot_de_passe_defini)}
+      ${champ('sv-p1', t('sv_phrase'), '', 'secret', { ph: r.phrase_definie ? t('inchange') : '' })}${champ('sv-p2', t('sv_phrase2'), '', 'secret')}
+      <div class="aide">${t('sv_phrase_aide')}</div><div class="aide">${t('sv_ports')}</div>
+      <div class="actions"><button>${t('enregistrer')}</button><button type="button" class="second" id="b-test">${t('sv_tester')}</button></div></form></div></div>
+    <div class="carte"><h2>${t('sv_restau_titre')}</h2><p class="aide">${t('sv_restau_aide')}</p>
+      <div class="ligne-champs"><div><label for="sv-src">${t('sv_source')}</label><select id="sv-src"><option value="local">${t('sv_locales')}</option><option value="remote">${t('sv_distantes')}</option></select></div>
+      <div><label for="sv-nom">${t('sv_choisir')}</label><select id="sv-nom"></select></div><div><button type="button" class="second" id="b-lister">${t('sv_lister')}</button></div></div>
+      ${champ('sv-rp', t('sv_phrase'), '', 'secret')}<label for="sv-up">${t('sv_envoyer')}</label><input type="file" id="sv-up" accept=".kbak">
+      <div class="actions"><button type="button" class="second" id="b-ap">${t('sv_apercu')}</button><button type="button" id="b-rest">${t('sv_restaurer')}</button></div><div id="sv-apercu"></div></div>
+    <div class="carte"><h2>${t('sv_locales')}</h2><p class="aide">${t('sv_locales_aide', b.retention_local)}</p><div id="sv-l"></div></div>
+    <div class="carte"><h2>${t('sv_distantes')}</h2><div id="sv-d"><button class="second" id="b-dist">${t('sv_lister')}</button></div></div>`;
+  brancherDestination('sv');
+  const local = b.local, tableau = (l, src) => l.length ? `<table><tr><th>${t('fichier')}</th><th>${t('taille')}</th>${src === 'local' ? `<th>${t('sv_cree')}</th><th>${t('sv_hote_src')}</th><th>${t('sv_origine')}</th>` : ''}<th></th></tr>
+    ${l.map(e => `<tr><td class="mono">${esc(e.nom)}</td><td>${octets(e.taille)}</td>${src === 'local' ? `<td>${esc(e.created || '')}</td><td>${esc(e.host || '')}</td><td>${t('sv_origine_' + e.origine)}</td>` : ''}
+      <td><button class="second" data-tel="${esc(e.nom)}" data-src="${src}">${t('telecharger')}</button>${src === 'local' ? ` <button class="second" data-sup="${esc(e.nom)}">${t('supprimer')}</button>` : ''}</td></tr>`).join('')}</table>` : `<p>${t('sv_aucune')}</p>`;
+  const brancherListe = () => {
+    $$('[data-tel]').forEach(x => x.onclick = () => telecharger(`/api/v1/appbackup/${x.dataset.src === 'local' ? 'files' : 'remote'}/${encodeURIComponent(x.dataset.tel)}`));
+    $$('[data-sup]').forEach(x => x.onclick = async () => { if (confirm(t('confirmer_suppr')) && await essai(() => api('DELETE', `/api/v1/appbackup/files/${encodeURIComponent(x.dataset.sup)}`), t('fait'))) P.appbackup(); });
+  };
+  $('#sv-l').innerHTML = tableau(local, 'local'); brancherListe();
+  let distants = [];
+  const choix = () => { const l = lu('sv-src') === 'local' ? local : distants; $('#sv-nom').innerHTML = l.map(e => `<option>${esc(e.nom)}</option>`).join(''); };
+  const listerDistants = async () => { const d = await essai(() => api('GET', '/api/v1/appbackup/remote')); if (!d) return; distants = d.files.slice().reverse(); $('#sv-d').innerHTML = tableau(distants, 'remote'); brancherListe(); choix(); };
+  choix();
+  $('#sv-src').onchange = () => { if (lu('sv-src') === 'remote' && !distants.length) listerDistants(); else choix(); };
+  $('#b-lister').onclick = () => lu('sv-src') === 'remote' ? listerDistants() : P.appbackup();
+  $('#b-dist').onclick = listerDistants;
+  $('#b-run').onclick = async () => { const x = await essai(() => api('POST', '/api/v1/appbackup/run', {})); if (x) { await P.appbackup(); message(t('sv_lancee', x.fichier), 'ok'); } };
+  $('#b-test').onclick = async () => {
+    const c = { destination: luDestination('sv') }; if ($('#sv-m').value) c.password = $('#sv-m').value;
+    const x = await essai(() => api('POST', '/api/v1/appbackup/test', c)); if (x) message(t('sv_test_ok', x.destination), 'ok');
+  };
+  $('#f-sv').onsubmit = async ev => {
+    ev.preventDefault();
+    if ($('#sv-p1').value !== $('#sv-p2').value) return message(t('sv_phrases_diff'), 'erreur');
+    const c = { actif: $('#sv-a').checked, frequence: lu('sv-f'), jour: Number(lu('sv-j')), heure: lu('sv-hh'), retention: Number(lu('sv-r')), destination: luDestination('sv') };
+    if ($('#sv-m').value) c.password = $('#sv-m').value; if ($('#sv-p1').value) c.passphrase = $('#sv-p1').value;
+    if (await essai(() => api('PUT', '/api/v1/appbackup/settings', c), t('fait'))) P.appbackup();
+  };
+  $('#sv-up').onchange = async () => { const f = $('#sv-up').files[0]; if (f && await essai(() => envoyerKbak('/api/v1/appbackup/upload', f), t('fait'))) P.appbackup(); };
+  const choisi = () => ({ source: lu('sv-src'), name: lu('sv-nom'), passphrase: $('#sv-rp').value });
+  $('#b-ap').onclick = async () => { const x = await essai(() => api('POST', '/api/v1/appbackup/preview', choisi())); if (x) $('#sv-apercu').innerHTML = resumeApercu(x); };
+  $('#b-rest').onclick = async () => {
+    const c = choisi(); if (!c.name || !confirm(t('sv_confirmer', c.name))) return;
+    const x = await essai(() => apiReauth('POST', '/api/v1/appbackup/restore', c)); if (x) apresRestauration(x);
+  };
+};
+
+// Assistant : « Restaurer une sauvegarde » (fichier ou destination + phrase de passe), dès le début.
+function assistantRestaurer(erreur) {
+  const setup = ecran.jeton || '', suite = ecran.suite || 'machine';
+  carteConnexion(`<h2>${t('et_restaurer')}</h2><p class="aide">${t('as_restau_aide')}</p><form id="f">
+    <label for="ar-src">${t('sv_source')}</label><select id="ar-src"><option value="file">${t('sv_src_fichier')}</option><option value="remote">${t('sv_src_dest')}</option></select>
+    <div id="ar-fichier"><label for="ar-f">${t('fichier')}</label><input type="file" id="ar-f" accept=".kbak"></div>
+    <div id="ar-dest" hidden>${formDestination('ar', { type: 'smb' })}<div class="actions"><button type="button" class="second" id="b-ar-l">${t('sv_lister')}</button></div>
+      <label for="ar-nom">${t('sv_choisir')}</label><select id="ar-nom"></select></div>
+    ${champ('ar-p', t('sv_phrase'), '', 'secret')}<div id="ar-apercu"></div>
+    <div class="actions"><button type="button" class="second" id="b-ar-ap">${t('sv_apercu')}</button><button>${t('sv_restaurer')}</button>
+      <button type="button" class="second" id="b-ar-passer">${t('passer')}</button></div></form>`, '', 'restaurer');
+  brancherDestination('ar');
+  $('#ar-src').onchange = () => { $('#ar-fichier').hidden = lu('ar-src') !== 'file'; $('#ar-dest').hidden = lu('ar-src') === 'file'; };
+  const dest = () => { const d = { destination: luDestination('ar') }; if ($('#ar-m').value) d.password = $('#ar-m').value; return d; };
+  let envoye = '';
+  $('#b-ar-l').onclick = async () => {
+    try { const r = await api('POST', '/api/v1/setup/restore/remote', { session: setup, ...dest() }); $('#ar-nom').innerHTML = r.files.slice().reverse().map(e => `<option>${esc(e.nom)}</option>`).join(''); } catch (e) { erreur(e); }
+  };
+  const corps = async () => {
+    const c = { session: setup, passphrase: $('#ar-p').value };
+    if (lu('ar-src') === 'remote') return { ...c, ...dest(), source: 'remote', name: lu('ar-nom') };
+    const f = $('#ar-f').files[0]; if (!f) throw new Error(t('sv_src_fichier'));
+    if (envoye !== f.name + f.size) { await envoyerKbak('/api/v1/setup/restore/upload', f, setup); envoye = f.name + f.size; }
+    return { ...c, source: 'local', name: f.name };
+  };
+  $('#b-ar-ap').onclick = async () => { try { $('#ar-apercu').innerHTML = resumeApercu(await api('POST', '/api/v1/setup/restore', { ...(await corps()), preview: true })); } catch (e) { erreur(e); } };
+  $('#b-ar-passer').onclick = () => { ecran = { type: suite, ...(ecran.reprise || {}) }; pageConnexion(); };
+  $('#f').onsubmit = async ev => {
+    ev.preventDefault();
+    try { const c = await corps(); if (!confirm(t('sv_confirmer', c.name))) return; apresRestauration(await api('POST', '/api/v1/setup/restore', c)); } catch (e) { erreur(e); }
+  };
+}
+// Assistant : proposition de la sauvegarde planifiée (quotidienne 02:00, 14 fichiers), avant « Terminé ».
+function assistantSauvegarde(erreur) {
+  carteConnexion(`<h2>${t('et_sauvegarde')}</h2><p class="aide">${t('as_sauv_aide')}</p><form id="f">
+    <div class="ligne-champs"><div><label for="as-f">${t('sv_frequence')}</label><select id="as-f"><option value="quotidienne">${t('sv_quotidienne')}</option><option value="hebdomadaire">${t('sv_hebdomadaire')}</option></select></div>
+    <div>${champ('as-hh', t('sv_heure'), '02:00', 'time')}</div><div>${champ('as-r', t('sv_retention'), 14, 'number')}</div></div>
+    ${formDestination('as', { type: 'smb' })}${champ('as-p1', t('sv_phrase'), '', 'secret')}${champ('as-p2', t('sv_phrase2'), '', 'secret')}
+    <div class="aide">${t('sv_phrase_aide')}</div>
+    <div class="actions"><button>${t('enregistrer')}</button><button type="button" class="second" id="b-as-t">${t('sv_tester')}</button><button type="button" class="second" id="b-as-passer">${t('passer')}</button></div></form>`, '', 'sauvegarde');
+  brancherDestination('as');
+  const pw = () => $('#as-m').value ? { password: $('#as-m').value } : {};
+  $('#b-as-t').onclick = async () => { try { const x = await api('POST', '/api/v1/appbackup/test', { destination: luDestination('as'), ...pw() }); $('#info').textContent = t('sv_test_ok', x.destination); $('#err').textContent = ''; } catch (e) { erreur(e); } };
+  $('#b-as-passer').onclick = () => { ecran = { type: 'fin' }; pageConnexion(); };
+  $('#f').onsubmit = async ev => {
+    ev.preventDefault();
+    try {
+      if ($('#as-p1').value !== $('#as-p2').value) throw new Error(t('sv_phrases_diff'));
+      await api('PUT', '/api/v1/appbackup/settings', { actif: true, frequence: lu('as-f'), jour: 0, heure: lu('as-hh'), retention: Number(lu('as-r')),
+        destination: luDestination('as'), passphrase: $('#as-p1').value, ...pw() });
+      ecran = { type: 'fin' }; pageConnexion();
+    } catch (e) { erreur(e); }
+  };
+}
 P.account = async () => {
   moi = await api('GET', '/api/v1/me');
   if (!moi.local) {
@@ -902,22 +1108,21 @@ P.schema = async () => {
   $('#b-r').onclick = P.schema;
 };
 
+// Composant Ports commun (ports-view.js) et données générées (ports-data.js), chargés à la première visite ;
+// feuille ports.css chargée par index.html (CSP style-src 'self').
+const scripts = {};
+const charger = src => scripts[src] ??= new Promise((ok, ko) => {
+  const e = document.createElement('script'); e.src = src; e.onload = ok; e.onerror = () => ko(new Error(src)); document.head.append(e);
+});
 P.ports = async () => {
-  const d = await api('GET', `/api/ports?langue=${langue}`), s = Date.now();
+  const [d] = await Promise.all([api('GET', '/api/ports'), charger('/static/ports-view.js'), charger('/static/ports-data.js')]);
   const tab = (cols, lignes) => `<div class="defile"><table class="ports"><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
     <tbody>${lignes.map(l => `<tr>${l.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-  $('#page').innerHTML = `<h1>${t('ports')}</h1><p>${t('ports_intro')}</p>
-    <div class="carte"><h2>${t('ports_ouverts')}</h2><span class="badge ok">TCP ${d.ecoutes.tcp.join(', ')}</span> <span class="badge ok">UDP ${d.ecoutes.udp.join(', ')}</span></div>
-    <div class="carte" id="releve"><h2>${t('ports_releve')} <button class="second" id="b-releve">${t('rafraichir_releve')}</button></h2><p>${t('ports_releve_p')}</p><div id="releve-corps"></div></div>
-    <h2 class="mt20">${t('ports_modes')}</h2>
-    ${d.modes.map(m => `<div class="schema"><img alt="${esc(m.titre)}" src="${esc(m.svg)}&amp;theme=${themeEffectif()}&amp;t=${s}"></div>`).join('')}
-    <h2 class="mt20">${t('ports_flux')}</h2>
-    ${tab(d.colonnes.map(c => c.nom), d.flux.map(f => d.colonnes.map(c => f[c.id])))}
-    <h3>${esc(d.dev_titre)}</h3>${tab([t('port'), t('proto'), t('service')], d.dev.map(x => [x.port, x.proto, x.svc]))}
-    <h2 class="mt20">${t('ports_annexe')}</h2><p>${t('ports_annexe_p')}</p>
-    <h3>${t('nftables')} <button class="second" id="b-copier">${t('copier')}</button></h3><pre class="code" id="nft"></pre>
-    <h3>${t('generique')}</h3>${tab(d.generique.colonnes, d.generique.lignes)}`;
-  $('#nft').textContent = d.nftables;
+  $('#page').innerHTML = `<h1>${t('ports')}</h1>
+    <div id="vue-ports"></div>
+    <div class="carte mt20"><h2>${t('ports_ouverts')}</h2><span class="badge ok">TCP ${d.ecoutes.tcp.join(', ')}</span> <span class="badge ok">UDP ${d.ecoutes.udp.join(', ')}</span></div>
+    <div class="carte" id="releve"><h2>${t('ports_releve')} <button class="second" id="b-releve">${t('rafraichir_releve')}</button></h2><p>${t('ports_releve_p')}</p><div id="releve-corps"></div></div>`;
+  window.PortsView.render($('#vue-ports'), window.PORTS_DATA, langue, themeEffectif() === 'sombre' ? 'dark' : 'light');
   const releve = async () => {
     const r = await api('GET', '/api/ports/releve');
     const ecart = (l, cls, k) => l.length ? `<span class="badge ${cls}">${t(k)} : ${l.map(x => `${x.proto} ${x.port}`).join(', ')}</span>` : '';
@@ -928,7 +1133,6 @@ P.ports = async () => {
   };
   $('#b-releve').onclick = () => releve().catch(e => message(e.message, 'erreur'));
   releve().catch(e => message(e.message, 'erreur'));
-  $('#b-copier').onclick = () => navigator.clipboard.writeText(d.nftables).then(() => message(t('copie'), 'ok'), e => message(e.message, 'erreur'));
 };
 
 // À propos : accessible sans session (lien du bandeau des BMC simulées).
@@ -962,8 +1166,8 @@ async function rendre() {
   let [r, arg] = (location.hash.replace(/^#\//, '') || 'tableau').split('/');
   r = ALIAS[r] || r;
   if (!moi) return r === 'about' ? pageAProposPublique() : pageConnexion();
-  if (moi.assistant && !ecran) { ecran = { type: 'machine' }; return pageConnexion(); }
-  if (ecran && ['mdp_ovf', 'machine', 'acces', 'fin'].includes(ecran.type)) return pageConnexion();     // suite du premier démarrage
+  if (moi.assistant && !ecran) { ecran = { type: 'restaurer', suite: 'machine' }; return pageConnexion(); }
+  if (ecran && ['mdp_ovf', 'restaurer', 'machine', 'acces', 'sauvegarde', 'fin'].includes(ecran.type)) return pageConnexion();     // suite du premier démarrage
   const f = P[r] || P.tableau;
   squelette(P[r] ? r : 'tableau');
   try { await f(arg); } catch (e) { if (moi) $('#page').innerHTML = `<div class="message erreur">${esc(e.message)}</div>`; }

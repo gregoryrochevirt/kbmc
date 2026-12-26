@@ -575,6 +575,17 @@ def creer(app_kbmc, etat_service) -> FastAPI:
                 'media': (sim.etat['vmedia']['1'] if sim else {}).get('image'),
                 'media_etat': (sim.etat['vmedia']['1'] if sim else {}).get('etat')}
 
+    def resume_sauvegarde() -> dict | None:
+        """Sauvegarde de l'application au tableau de bord : dernière tentative, dernière réussite, prochaine."""
+        S = getattr(etat_service, 'sauvegardes', None)
+        if S is None:
+            return None
+        r = S.resume()
+        garder = ('ts', 'ok', 'fichier', 'taille', 'destination', 'planifiee', 'erreur', 'erreur_en')
+        return {'actif': r['actif'], 'prochaine': r['prochaine'], 'destination': r['destination'],
+                'derniere': {k: v for k, v in (r['derniere'] or {}).items() if k in garder} or None,
+                'reussie': {k: v for k, v in (r['reussie'] or {}).items() if k in garder} or None}
+
     @api.get('/api/etat')
     async def etat(request: Request):
         session(request)
@@ -584,6 +595,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
                                   'datastore': h.media_datastore, 'perimetre': h.scope.model_dump()}
                                  for h in c.hypervisors],
                 'bmcs': [resume_bmc(b) for b in c.bmcs], 'cache': A.cache.occupation(),
+                'sauvegarde': resume_sauvegarde(),
                 'erreurs': [dict(x, message=traduire(x['message'], langue_requete(request))) for x in etat_service.erreurs[-20:]]}
 
     @api.post('/api/bmcs/{bid}/rafraichir')
@@ -953,14 +965,12 @@ def creer(app_kbmc, etat_service) -> FastAPI:
 
     @api.get('/api/v1/ports')
     @api.get('/api/ports')
-    async def ports_api(request: Request, langue: str = 'fr'):
+    async def ports_api(request: Request):
+        """Ports ouverts à l'instant par le pare-feu de l'appliance (le tableau et les schémas des flux sont statiques :
+        /static/ports-data.js, généré depuis tools/docs/ports_data.py)."""
         session(request)
-        if langue not in ('fr', 'en'):
-            raise Refus(400, 'langue inconnue')
-        d = ports.donnees(langue)
         tcp, udp = ports.ports_ecoute(A.config, os.environ.get('KBMC_ADMIN_BIND', 'auto'))
-        d['ecoutes'] = {'tcp': sorted(tcp), 'udp': sorted(udp)}
-        return d
+        return {'ecoutes': {'tcp': sorted(tcp), 'udp': sorted(udp)}}
 
     @api.get('/api/ports/releve')
     async def ports_releve(request: Request):
@@ -978,18 +988,12 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         d = ports.comparer(lignes, A.config, os.environ.get('KBMC_ADMIN_BIND', 'auto'))
         return {'commande': ' '.join(ports.SS), 'date': int(time.time()), 'lignes': lignes, **d}
 
-    @api.get('/api/ports/{mode}.svg')
-    async def ports_svg(mode: str, request: Request, langue: str = 'fr', theme: str = ''):
-        session(request)
-        if mode not in ports.MODES or langue not in ('fr', 'en') or theme not in ('', 'clair', 'sombre'):
-            raise Refus(404, 'schéma inconnu')
-        return Response(ports.schema(mode, langue, theme or None), media_type='image/svg+xml',
-                        headers={'Cache-Control': 'no-store'})
-
-    from . import admin_socle
-    admin_socle.ajouter(api, A, etat_service, types.SimpleNamespace(
+    from . import admin_appbackup, admin_socle
+    outils = types.SimpleNamespace(
         session=session, corps=corps, enregistrer=enregistrer, reauth=reauth, ouvrir_session=ouvrir_session,
-        limite=limite, echec=echec, client=client, oidc=oidc, base_publique=base_publique, compte=compte))
+        limite=limite, echec=echec, client=client, oidc=oidc, base_publique=base_publique, compte=compte)
+    admin_socle.ajouter(api, A, etat_service, outils)
+    admin_appbackup.ajouter(api, A, etat_service, outils)
     return api
 
 
