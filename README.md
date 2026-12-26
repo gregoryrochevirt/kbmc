@@ -8,7 +8,7 @@ virtual media actually mounted on the VM's CD drive, HTML5 console of the VM scr
 Typical uses: training, and testing deployment tooling (OS installation through virtual media, Ansible, Redfish
 scripts, vendor command-line tools) without hardware.
 
-**Status: 0.3.0.** Nine simulated solutions on **VMware vSphere** VMs: **Dell iDRAC 8 / 9 / 10, HPE iLO 5 / 6 / 7,
+**Status: 0.3.1.** Nine simulated solutions on **VMware vSphere** VMs: **Dell iDRAC 8 / 9 / 10, HPE iLO 5 / 6 / 7,
 Lenovo XCC / XCC2 / IMM2**–compatible. The study lists the hypervisors planned next (Proxmox VE, KVM/libvirt,
 XCP-ng, Hyper-V).
 
@@ -28,7 +28,7 @@ describe compatibility only; the reproduced interfaces carry a permanent "kbmc s
 | ![Ports](docs/screenshots/admin-ports-dark-en.png) | ![About](docs/screenshots/admin-about-light-fr.png) |
 | **Ports**: firewall ports of the appliance and live listing of the listening sockets. | **About** (French UI): version, authors, licence and source code archive. |
 
-## What a simulated BMC offers (0.3.0)
+## What a simulated BMC offers (0.3.1)
 
 | Family | Web interface (HTTPS 443) | Redfish (HTTPS 443) | SSH (22) | IPMI over LAN (623/udp) |
 |---|---|---|---|---|
@@ -128,7 +128,7 @@ python3 tools/config-schema.py            # regenerate docs/kbmc-config.schema.j
 python3 tools/docs/schemas.py             # regenerate docs/schemas/*.svg and docs/kbmc-schemas.html
 python3 tools/docs/ports.py               # regenerate docs/ports.md, docs/ports.html and docs/schemas/ports-*.svg
 python3 tools/i18n-check.py               # untranslated text in the web interfaces and appliance messages
-appliance/build-ova.sh 0.3.0              # dist/kbmc-0.3.0.ova (mmdebstrap, no root needed)
+appliance/build-ova.sh 0.3.1              # dist/kbmc-0.3.1.ova (mmdebstrap, no root needed)
 ```
 
 ## Authors

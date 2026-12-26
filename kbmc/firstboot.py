@@ -222,6 +222,8 @@ def _principal(args: list[str]) -> int:
         store.kv_set('totp-enrolement', app.config.admin.username)
         messages += ['Première connexion : identifiant + mot de passe, puis double authentification (QR code).',
                      'First sign-in: username + password, then two-factor authentication (QR code).']
+    if app.config.admin.password_hash is not None:
+        store.kv_set(acces.ASSISTANT, True)      # compte créé au déploiement : assistant à la première connexion
     if app.config.admin.password_hash is None:
         acces.code_enrolement(DATA)
     banniere(app.config, messages)

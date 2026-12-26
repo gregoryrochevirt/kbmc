@@ -285,6 +285,16 @@ def test_assistant_v1(app):
     assert not os.path.exists(os.path.join(app.dossier, acces.FICHIER_CODE))
 
 
+def test_assistant_pas_apres_mise_a_jour(adm):
+    """0.3.1 : appliance déjà enrôlée (0.2.0, ou 0.3.0 sans « Terminé ») puis mise à jour : clé absente ou ancienne
+    clé assistant-fini à null → l'assistant ne réapparaît pas ; il ne s'affiche que juste après la création du compte."""
+    for ancien in (None, 'null'):
+        store.x('DELETE FROM kv WHERE cle IN (?, ?)', (acces.ASSISTANT, 'assistant-fini'))
+        if ancien:
+            store.kv_set('assistant-fini', None)
+        assert adm.get('/api/v1/me').json()['assistant'] is False
+
+
 # ------------------------------------------------------------------------------------------------ Système
 def test_systeme(adm, app):
     r = adm.get('/api/v1/system').json()

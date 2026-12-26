@@ -8,6 +8,9 @@ Fichiers de l'état (/var/lib/kbmc) :
 Clés de la base (table kv) :
   totp-enrolement    compte qui doit enregistrer son application d'authentification à la première connexion
   mdp-ovf            le mot de passe admin vient des propriétés OVF (lisible dans vCenter) : changement proposé
+  assistant-a-faire  posée quand le compte admin vient d'être créé (premier démarrage, enrôlement), retirée par
+                     « Terminé » : l'assistant ne s'affiche que si elle est présente, jamais après une mise à jour
+                     d'une appliance déjà enrôlée (l'ancienne clé assistant-fini, absente, le faisait réapparaître)
 """
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ COMPTE_CONSOLE = 'kbmc-ops'
 IDENTIFIANT = r'^[a-z][a-z0-9_-]{2,31}$'
 FICHIER_CODE = 'enroll-code'
 DEMANDE_CONSOLE = 'console.demande'
+ASSISTANT = 'assistant-a-faire'          # clé kv : assistant de premier démarrage à suivre
 ISSUE = '/etc/issue.d/kbmc.issue'
 
 # messages communs (texte source français, version anglaise dans messages.py)

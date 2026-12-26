@@ -1,4 +1,4 @@
-# kbmc — guide d'installation et d'utilisation (version 0.3.0)
+# kbmc — guide d'installation et d'utilisation (version 0.3.1)
 
 kbmc fait passer des machines virtuelles pour des serveurs physiques : chaque VM liée reçoit une **BMC simulée sur
 une IP dédiée** (interface web, Redfish, racadm en SSH, IPMI). Les gestes faits sur la BMC agissent réellement sur la
@@ -68,7 +68,9 @@ Carte centrée avec la frise des étapes à gauche, dans l'ordre commun aux appl
 fuseau horaire, serveurs NTP préremplis depuis l'OVF : **Enregistrer** ou **Garder ces valeurs**), **Accès
 centralisé** (Keycloak et Active Directory, facultatif : **Passer**), **Terminé** (adresse, compte, double
 authentification oui / non, procédure de secours, liens **Ports** et **Accès & sécurité**). Avec un mot de passe
-dans l'OVF, les étapes Machine, Accès centralisé et Terminé suivent la première connexion. API commune :
+dans l'OVF, les étapes Machine, Accès centralisé et Terminé suivent la première connexion. L'assistant ne s'affiche
+qu'après la création du compte administrateur (déploiement ou enrôlement), jusqu'à **Terminé** ; une mise à jour
+d'une appliance déjà enrôlée ne le fait pas réapparaître. API commune :
 `GET /api/v1/setup/status`, `POST /api/v1/setup/start` `{code}`, `POST /api/v1/setup/account`
 `{session, username, password, totp}`, `POST /api/v1/setup/totp` `{session, code}`, `PUT /api/v1/setup/machine`,
 `PUT /api/v1/setup/access`, `POST /api/v1/setup/finish`.

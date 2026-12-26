@@ -101,6 +101,7 @@ def test_premier_demarrage_mdp_sans_totp(premier):
     assert c.admin.username == 'kbmc-admin' and crypto.check_password(MDP, c.admin.password_hash)
     assert c.network.admin.search == ['exemple.test'] and c.system.ntp == ['ntp.exemple.test']
     assert store.kv_get('totp-enrolement') is None and store.kv_get('mdp-ovf') is True
+    assert store.kv_get(acces.ASSISTANT) is True            # compte créé au déploiement : assistant à la 1re connexion
     assert consoles == [MDP]
     assert 'https://192.0.2.20/' in ban and 'kbmc-admin' in ban and 'enrolment code' not in ban
     assert 'sudo kbmc-ctl reset-admin' in ban and 'kbmc-ops' in ban

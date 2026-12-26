@@ -241,6 +241,7 @@ def ajouter(api, A, etat_service, h):
         A.enregistrer(cfg, sec, 'enrolement', 'account.enrol', {'compte': nom, 'totp': bool(totp)})
         store.x("DELETE FROM kv WHERE cle LIKE 'setup:%' OR cle LIKE 'enrolement:%' "
                 "OR cle IN ('totp-enrolement', 'mdp-ovf', 'assistant-fini')")
+        store.kv_set(acces.ASSISTANT, True)      # étapes Machine, Accès centralisé, Terminé à suivre
         acces.effacer_code(A.dossier)
         acces.demander_mdp_console(A.dossier, mdp)
         c = h.compte(nom)
@@ -280,7 +281,7 @@ def ajouter(api, A, etat_service, h):
     @api.post('/api/v1/setup/finish')
     async def setup_finish(request: Request):
         s = h.session(request, 'admin')
-        store.kv_set('assistant-fini', True)
+        store.x('DELETE FROM kv WHERE cle IN (?, ?)', (acces.ASSISTANT, 'assistant-fini'))
         store.audit(s['utilisateur'], 'system.setup_done')
         return {'ok': True}
 

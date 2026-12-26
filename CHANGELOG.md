@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 — 2026-12-26 — First-start wizard no longer shown again after an update
+
+- The first-start wizard (Machine, Central access, Done) is shown only right after the administrator account is
+  created (at deployment with the OVF password, or by enrolment), until **Done**. It used to come back once after an
+  update of an appliance whose administrator already existed (0.2.0, or 0.3.0 left before **Done**). New key
+  `assistant-a-faire` in the state database; the former `assistant-fini` key is no longer read.
+- Test: `tests/test_socle.py::test_assistant_pas_apres_mise_a_jour`.
+
 ## 0.3.0 — 2026-12-26 — Administrator access and administration common to the project's apps
 
 Only the administration of the appliance changes; the simulated iDRAC, iLO and XCC / IMM2 interfaces are unchanged.

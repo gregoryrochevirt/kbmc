@@ -347,7 +347,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         store.x("DELETE FROM kv WHERE cle LIKE 'enrolement:%' OR cle IN ('totp-enrolement', 'mdp-ovf')")
         acces.effacer_code(A.dossier)
         acces.demander_mdp_console(A.dossier, mdp)
-        store.kv_set('assistant-fini', None)       # étapes Machine, Accès centralisé, Terminé de l'assistant
+        store.kv_set(acces.ASSISTANT, True)        # étapes Machine, Accès centralisé, Terminé de l'assistant
         # session ouverte tout de suite : l'assistant continue (Machine, Accès centralisé, Terminé)
         return ouvrir_session(compte(nom), request, extra={'utilisateur': nom})
 
@@ -433,7 +433,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         return {'utilisateur': s['utilisateur'], 'role': s['role'], 'csrf': s['csrf'], 'totp': bool(c.get('totp')),
                 'methode': methode, 'local': methode == 'local',
                 'mdp_ovf': principal and bool(store.kv_get('mdp-ovf')),
-                'assistant': principal and s['role'] == 'admin' and not store.kv_get('assistant-fini')}
+                'assistant': principal and s['role'] == 'admin' and bool(store.kv_get(acces.ASSISTANT))}
 
     @api.post('/api/v1/me/password')
     @api.post('/api/moi/mot-de-passe')
