@@ -9,8 +9,8 @@ RACINE = Path(__file__).resolve().parents[1]
 
 
 def test_messages_fr_en():
-    assert traduire('identifiants refusés', 'en') == 'credentials rejected'
-    assert traduire('identifiants refusés', 'fr') == 'identifiants refusés'
+    assert traduire('Identifiant, mot de passe ou code refusé.', 'en') == 'Invalid user name, password or code.'
+    assert traduire('Identifiant, mot de passe ou code refusé.', 'fr') == 'Identifiant, mot de passe ou code refusé.'
     assert traduire('datastore ds1 introuvable ou hors périmètre', 'en') == 'datastore ds1 not found or out of scope'
     # message imbriqué et message composé « a; b »
     assert traduire('certificat : la clé privée ne correspond pas au certificat', 'en') == \

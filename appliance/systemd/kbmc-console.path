@@ -1,0 +1,8 @@
+[Unit]
+Description=kbmc : demande de mot de passe du compte console kbmc-ops (même mot de passe que l'administrateur)
+
+[Path]
+PathExists=/var/lib/kbmc/console.demande
+
+[Install]
+WantedBy=multi-user.target

@@ -5,12 +5,16 @@ Sources, dans cet ordre :
        kbmc.config       fichier de configuration kbmc-config encodé en base64 (YAML ou JSON)
        kbmc.config_url   URL HTTP(S) d'un fichier de configuration
        kbmc.passphrase   phrase de passe de la section « secrets » chiffrée du fichier
-       kbmc.hostname, kbmc.ip (adresse/préfixe, vide : DHCP), kbmc.gateway, kbmc.dns (liste séparée par des virgules)
-       kbmc.admin_password  mot de passe initial du compte admin (sinon : code d'installation affiché sur la console)
+       kbmc.hostname, kbmc.ntp, kbmc.ip (adresse/préfixe, vide : DHCP), kbmc.gateway, kbmc.dns, kbmc.domain
+       kbmc.admin_user      identifiant du compte administrateur (vide : kbmc-admin)
+       kbmc.admin_password  mot de passe initial du compte administrateur, donné aussi au compte console kbmc-ops
+                            (vide ou refusé : code d'enrôlement affiché sur la console)
+       kbmc.admin_totp      « true » : double authentification enregistrée à la première connexion (QR code)
   2. fichier /boot/kbmc-config.yaml (ou .json) s'il existe (appliance installée hors vSphere).
 Le fichier est validé comme dans l'interface ; une erreur est affichée sur la console et le service démarre vide.
 
-  python3 -m kbmc firstboot            premier démarrage (une seule fois : marqueur /var/lib/kbmc/.firstboot)
+  python3 -m kbmc firstboot            premier démarrage (une seule fois : marqueur /var/lib/kbmc/.firstboot) ;
+                                       aux démarrages suivants, bannière de la console réécrite
   python3 -m kbmc firstboot --reseau   réécrit la configuration systemd-networkd depuis la configuration courante
 """
 from __future__ import annotations
@@ -19,13 +23,12 @@ import base64
 import json
 import os
 import pwd
-import secrets
 import subprocess
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from . import configfile as cf, crypto
+from . import VERSION, acces, configfile as cf, crypto, store
 from .messages import traduire
 
 DATA = os.environ.get('KBMC_DATA', '/var/lib/kbmc')
@@ -70,11 +73,11 @@ def fichier_reseau(c: cf.KbmcConfig) -> str:
         lignes.append(f'Address={a.address}')
         if a.gateway:
             lignes.append(f'Gateway={a.gateway}')
-        lignes += [f'DNS={d}' for d in a.dns]
-        if a.search:
-            lignes.append('Domains=' + ' '.join(a.search))
     else:
         lignes.append('DHCP=ipv4')
+    lignes += [f'DNS={d}' for d in a.dns]
+    if a.search:
+        lignes.append('Domains=' + ' '.join(a.search))
     lignes += ['IPv6AcceptRA=no', 'KeepConfiguration=static', '']
     return '\n'.join(lignes)
 
@@ -97,15 +100,37 @@ def appliquer_systeme(c: cf.KbmcConfig):
         subprocess.run(['systemctl', 'restart', 'systemd-timesyncd'], capture_output=True, timeout=30)
 
 
-# Console texte de la VM : français et anglais, en ASCII (police de la console sans tirets typographiques).
-ENTETE = 'kbmc - simulateur de BMC / BMC simulator'
-CODE = "Code d'installation / setup code (premier mot de passe admin / first admin password) : {}"
-
-
 def ecrire_issue(lignes: list[str]):
-    os.makedirs('/etc/issue.d', exist_ok=True)
-    with open('/etc/issue.d/kbmc.issue', 'w') as f:
-        f.write('\n'.join(lignes) + '\n\n')
+    """Message d'échec du premier démarrage sur la console (l'appliance n'a pas de SSH)."""
+    acces.ecrire_banniere('\n'.join(lignes) + '\n\n')
+
+
+def banniere(c: cf.KbmcConfig, messages: list[str] | None = None):
+    """Bannière commune : version, adresse, empreinte du certificat, compte, code d'enrôlement, procédure de secours."""
+    a = c.network.admin
+    adresse = a.address.split('/')[0] if a.address else None
+    code = acces.code_enrolement(DATA, creer=False) if c.admin.password_hash is None else None
+    acces.ecrire_banniere(acces.texte_banniere(VERSION, adresse,
+                                               acces.empreinte_certificat(os.path.join(DATA, 'tls', 'admin.crt')),
+                                               c.admin.username, code, messages))
+
+
+def proprietes_systeme(cfg: cf.KbmcConfig, p: dict) -> cf.KbmcConfig:
+    """Nom d'hôte, NTP, adresse, passerelle, DNS et domaine de recherche des propriétés OVF (vides : inchangés)."""
+    cfg = cfg.model_copy(deep=True)
+    if p.get('kbmc.hostname'):
+        cfg.system.hostname = p['kbmc.hostname']
+    if p.get('kbmc.ntp'):
+        cfg.system.ntp = [x.strip() for x in p['kbmc.ntp'].split(',') if x.strip()]
+    a = cfg.network.admin
+    dns = [x.strip() for x in p.get('kbmc.dns', '').split(',') if x.strip()] or a.dns
+    search = [x.strip() for x in p.get('kbmc.domain', '').split(',') if x.strip()] or a.search
+    if p.get('kbmc.ip'):
+        cfg.network.admin = cf.AdminNet(mode='static', address=p['kbmc.ip'], gateway=p.get('kbmc.gateway') or None,
+                                        dns=dns, search=search, interface=a.interface)
+    else:
+        cfg.network.admin = cf.AdminNet.model_validate({**a.model_dump(), 'dns': dns, 'search': search})
+    return cfg
 
 
 def config_lecture_seule() -> cf.KbmcConfig:
@@ -142,16 +167,11 @@ def _principal(args: list[str]) -> int:
     if '--reseau' in args:
         c = config_lecture_seule()
         appliquer_systeme(c)
-        a = c.network.admin
-        adresse = a.address.split('/')[0] if a.address else '\\4'
-        issue = [ENTETE, f'Administration : https://{adresse}/']
-        f = os.path.join(DATA, 'setup-code')
-        if c.admin.password_hash is None and os.path.exists(f):
-            issue.append(CODE.format(open(f).read().strip()))
-        ecrire_issue(issue)
+        banniere(c)
         return 0
     marqueur = os.path.join(DATA, '.firstboot')
     if os.path.exists(marqueur):
+        banniere(config_lecture_seule())
         return 0
     os.makedirs(DATA, exist_ok=True)
     p = proprietes_ovf()
@@ -168,18 +188,26 @@ def _principal(args: list[str]) -> int:
     except (cf.ConfigError, OSError, ValueError) as e:
         messages.append(f'kbmc : fichier de configuration refuse / configuration file rejected: {traduire(str(e), "en")}')
         cfg, sec = cf.KbmcConfig(), cf.Secrets()
-    if p.get('kbmc.hostname'):
-        cfg.system.hostname = p['kbmc.hostname']
-    if p.get('kbmc.ip'):
-        cfg.network.admin = cf.AdminNet(mode='static', address=p['kbmc.ip'], gateway=p.get('kbmc.gateway') or None,
-                                        dns=[x.strip() for x in p.get('kbmc.dns', '').split(',') if x.strip()],
-                                        interface=cfg.network.admin.interface)
+    try:                                        # valeurs système / réseau refusées : signalées, valeurs du fichier
+        cfg = cf.validate(cf.to_dict(proprietes_systeme(cfg, p)))
+    except ValueError as e:                     # ConfigError et erreurs de validation pydantic
+        messages.append(f'kbmc : propriétés système ou réseau refusées / system or network properties rejected: '
+                        f'{traduire(str(e), "en")}')
+    utilisateur = (p.get('kbmc.admin_user') or '').strip()
+    if utilisateur:
+        if acces.identifiant_valide(utilisateur):
+            cfg.admin.username = utilisateur
+        else:
+            messages.append(f'kbmc : kbmc.admin_user refusé / rejected ({traduire(acces.MSG_IDENTIFIANT, "en")})')
+    mdp_ovf = None
     if p.get('kbmc.admin_password'):
         pol = crypto.password_policy(p['kbmc.admin_password'])
         if pol:
-            messages.append(f'kbmc : kbmc.admin_password ignore / ignored ({traduire(pol, "en")}).')
+            messages.append(f'Mot de passe de l\'OVF refusé ({pol}) : code d\'enrôlement affiché ci-dessous.')
+            messages.append(f'OVF password rejected ({traduire(pol, "en")}): enrolment code shown below.')
         else:
-            cfg.admin.password_hash = crypto.hash_password(p['kbmc.admin_password'])
+            mdp_ovf = p['kbmc.admin_password']
+            cfg.admin.password_hash = crypto.hash_password(mdp_ovf)
     cfg = cf.validate(cf.to_dict(cfg))
     app = Appliance(DATA)
     try:
@@ -187,17 +215,16 @@ def _principal(args: list[str]) -> int:
     except (cf.ConfigError, ValueError) as e:
         messages.append(f'kbmc : configuration refusee / rejected: {traduire(str(e), "en")}')
     appliquer_systeme(app.config)
-    a = app.config.network.admin
-    adresse = a.address.split('/')[0] if a.address else '\\4'
-    issue = [ENTETE, f'Administration : https://{adresse}/', *messages]
+    if mdp_ovf and app.config.admin.password_hash:
+        store.kv_set('mdp-ovf', True)
+        messages.append(acces.appliquer_mdp_console(mdp_ovf))
+    if app.config.admin.password_hash and acces.vrai(p.get('kbmc.admin_totp')) and not app.secrets.admin_totp:
+        store.kv_set('totp-enrolement', app.config.admin.username)
+        messages += ['Première connexion : identifiant + mot de passe, puis double authentification (QR code).',
+                     'First sign-in: username + password, then two-factor authentication (QR code).']
     if app.config.admin.password_hash is None:
-        code = secrets.token_hex(4).upper()
-        f = os.path.join(DATA, 'setup-code')
-        with open(f, 'w') as h:
-            h.write(code + '\n')
-        os.chmod(f, 0o600)
-        issue.append(CODE.format(code))
-    ecrire_issue(issue)
+        acces.code_enrolement(DATA)
+    banniere(app.config, messages)
     try:
         u = pwd.getpwnam('kbmc')
         for racine, dossiers, fichiers in os.walk(DATA):
@@ -206,7 +233,7 @@ def _principal(args: list[str]) -> int:
     except KeyError:
         pass
     with open(marqueur, 'w') as f:
-        f.write(json.dumps({'ovf': sorted(k for k in p if k != 'kbmc.admin_password')}) + '\n')
+        f.write(json.dumps({'ovf': sorted(k for k in p if k not in ('kbmc.admin_password', 'kbmc.passphrase'))}) + '\n')
     for m in messages:
         print(m, file=sys.stderr)
     return 0

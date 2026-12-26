@@ -666,6 +666,7 @@ class Appliance:
                     self._hyp.pop(hid).fermer()
             self._construire()
         store.audit(acteur, action, '', detail or {})
+        store.revision(acteur, action, d)
         for f in list(self.ecouteurs):
             try:
                 f()

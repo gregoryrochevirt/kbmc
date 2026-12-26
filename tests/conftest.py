@@ -180,7 +180,7 @@ def adm(app):
     app.enregistrer(cfg, sec, 'test', 'test.admin')
     etat = types.SimpleNamespace(ip_admin='127.0.0.1', erreurs=[], ecoutes={}, reseau_bmc=lambda: None)
     c = TestClient(admin.creer(app, etat), base_url='https://testserver')
-    r = c.post('/api/connexion', json={'utilisateur': 'admin', 'mot_de_passe': MDP})
+    r = c.post('/api/connexion', json={'utilisateur': 'kbmc-admin', 'mot_de_passe': MDP})
     assert r.status_code == 200, r.text
     c.headers['X-Kbmc'] = r.json()['csrf']
     return c

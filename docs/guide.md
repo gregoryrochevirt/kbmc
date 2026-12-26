@@ -1,8 +1,8 @@
-# kbmc — guide d'installation et d'utilisation (version 0.2.0)
+# kbmc — guide d'installation et d'utilisation (version 0.3.0)
 
 kbmc fait passer des machines virtuelles pour des serveurs physiques : chaque VM liée reçoit une **BMC simulée sur
 une IP dédiée** (interface web, Redfish, racadm en SSH, IPMI). Les gestes faits sur la BMC agissent réellement sur la
-VM par l'API de l'hyperviseur. La version 0.2.0 simule des BMC **compatibles Dell iDRAC 8 / 9 / 10, HPE iLO 5 / 6 / 7
+VM par l'API de l'hyperviseur. La version 0.3.0 simule des BMC **compatibles Dell iDRAC 8 / 9 / 10, HPE iLO 5 / 6 / 7
 et Lenovo XCC / XCC2 / IMM2** sur des VM **vSphere**.
 
 Schémas : [kbmc-schemas.html](kbmc-schemas.html) (architecture, liaisons BMC ↔ IP ↔ VM ↔ hôte, média virtuel,
@@ -13,33 +13,129 @@ console et SOL) ; ports et flux réseau : [ports.md](ports.md) et [ports.html](p
 1. Déployer `kbmc-<version>.ova` dans vSphere (« Déployer un modèle OVF »). Matériel : 2 vCPU, 4 Go, disque de
    64 Go (système et cache des images ISO), une carte vmxnet3, EFI. Type d'invité déclaré : Debian 11 64 bits
    (matériel vmx-19, compatible ESXi 7.0 U2 et suivants).
-2. Propriétés de déploiement (toutes facultatives) :
+2. Propriétés de déploiement (toutes facultatives), rangées par catégorie, libellés en français et en anglais selon
+   la langue du client vSphere :
 
-   | Propriété | Rôle |
-   |---|---|
-   | `kbmc.hostname` | nom d'hôte |
-   | `kbmc.ip`, `kbmc.gateway`, `kbmc.dns` | adresse `a.b.c.d/préfixe` (vide : DHCP), passerelle, DNS séparés par des virgules |
-   | `kbmc.admin_password` | mot de passe initial du compte `admin` (12 caractères au moins) |
-   | `kbmc.config` | fichier de configuration complet, encodé en base64 |
-   | `kbmc.config_url` | URL HTTP(S) d'un fichier de configuration |
-   | `kbmc.passphrase` | phrase de passe de la section `secrets` chiffrée du fichier |
+   | Catégorie | Propriété | Rôle |
+   |---|---|---|
+   | Système | `kbmc.hostname` | nom d'hôte (FQDN conseillé), repris dans le certificat d'administration |
+   | Système | `kbmc.ntp` | serveurs NTP séparés par des virgules (vide : ceux du DHCP, sinon ceux de Debian) |
+   | Réseau | `kbmc.ip`, `kbmc.gateway` | adresse `a.b.c.d/préfixe` (vide : DHCP), passerelle |
+   | Réseau | `kbmc.dns`, `kbmc.domain` | DNS séparés par des virgules, domaine de recherche |
+   | Compte administrateur | `kbmc.admin_user` | identifiant du compte administrateur (défaut `kbmc-admin` ; minuscules, 3 à 32 caractères, lettre en tête, puis lettres, chiffres, « _ » ou « - ») |
+   | Compte administrateur | `kbmc.admin_password` | mot de passe administrateur (12 caractères minimum) ; vide : code d'enrôlement sur la console |
+   | Compte administrateur | `kbmc.admin_totp` | case « Activer la double authentification (TOTP) », **décochée par défaut** |
+   | Fichier de configuration | `kbmc.config` | fichier de configuration complet, encodé en base64 |
+   | Fichier de configuration | `kbmc.config_url` | URL HTTP(S) d'un fichier de configuration |
+   | Fichier de configuration | `kbmc.passphrase` | phrase de passe de la section `secrets` chiffrée du fichier |
 
 3. Au premier démarrage, le service `kbmc-firstboot` lit ces propriétés, applique le fichier de configuration s'il
-   est fourni (après validation), écrit la configuration réseau (systemd-networkd) puis démarre le service `kbmc`.
-   La console de la VM affiche l'adresse d'administration et, si aucun mot de passe n'a été fourni, un **code
-   d'installation** : la page `https://<adresse>/` demande ce code pour fixer le mot de passe du compte `admin`.
+   est fourni (après validation), puis les propriétés Système, Réseau et Compte administrateur (non vides, elles
+   l'emportent sur le fichier), écrit la configuration réseau (systemd-networkd) et démarre le service `kbmc`. Une
+   valeur refusée (identifiant mal formé, mot de passe de moins de 12 caractères) est signalée sur la console de la VM.
+4. La console de la VM affiche une bannière en français et en anglais : version, adresse
+   `https://<adresse>/`, empreinte SHA-256 du certificat d'administration, compte administrateur, code d'enrôlement
+   (tant qu'aucun compte n'existe) et procédure de mot de passe oublié.
 
 L'appliance n'a pas de SSH d'administration ; le port 22 n'est servi que par les BMC simulées, sur leurs IP dédiées.
 Pare-feu (nftables) : 443/tcp, 22/tcp, 623/udp et ping, plus les ports d'écoute configurés des BMC (voir section 10).
 
-## 2. Comptes et second facteur
+## 2. Premier accès, comptes et double authentification
 
-- Compte principal `admin` (administrateur) et comptes locaux supplémentaires de rôle `admin` ou `viewer`
-  (consultation seule) : menu **Comptes**.
-- Second facteur TOTP (RFC 6238, applications d'authentification courantes) : **Comptes > Activer le second
-  facteur TOTP**, scanner le code QR, confirmer avec un code.
+### Mot de passe fourni dans l'OVF
+
+1. Ouvrir `https://<adresse>/` : identifiant (prérempli) et mot de passe de l'OVF.
+2. Si `kbmc.admin_totp` est cochée : écran **« Activer la double authentification »** : QR code à scanner avec une
+   application d'authentification (RFC 6238), secret en texte sous le QR code (groupes de 4 caractères) et URI
+   `otpauth://` repliée, puis code à 6 chiffres affiché par l'application et **Activer**. Les connexions suivantes
+   demandent ce code.
+3. Le mot de passe de l'OVF reste lisible dans les options vApp de la VM : l'écran **« Changer de mot de passe »**
+   est proposé (bouton **Plus tard** pour le passer). L'appliance n'en garde qu'une empreinte scrypt. Modifier la
+   propriété dans vCenter après le premier démarrage ne change plus rien : la réinitialisation passe par la console.
+
+### Mot de passe vide dans l'OVF
+
+1. La console affiche un **code d'enrôlement** `XXXX-XXXX-XXXX-XXXX`.
+2. `https://<adresse>/` : saisir ce code, puis l'identifiant (prérempli avec `kbmc.admin_user`), le mot de passe et sa
+   confirmation. La case **« Activer la double authentification (TOTP) »** est cochée d'office, avec le QR code sous
+   les yeux ; décochée, le compte se connecte par identifiant et mot de passe.
+3. Le code est effacé à la création du compte et retiré de la bannière ; la session s'ouvre aussitôt.
+
+### Assistant « Premier démarrage »
+
+Carte centrée avec la frise des étapes à gauche, dans l'ordre commun aux applis du projet : **Code d'enrôlement**
+(mot de passe vide seulement), **Compte administrateur**, **Double authentification**, **Machine** (nom d'hôte,
+fuseau horaire, serveurs NTP préremplis depuis l'OVF : **Enregistrer** ou **Garder ces valeurs**), **Accès
+centralisé** (Keycloak et Active Directory, facultatif : **Passer**), **Terminé** (adresse, compte, double
+authentification oui / non, procédure de secours, liens **Ports** et **Accès & sécurité**). Avec un mot de passe
+dans l'OVF, les étapes Machine, Accès centralisé et Terminé suivent la première connexion. API commune :
+`GET /api/v1/setup/status`, `POST /api/v1/setup/start` `{code}`, `POST /api/v1/setup/account`
+`{session, username, password, totp}`, `POST /api/v1/setup/totp` `{session, code}`, `PUT /api/v1/setup/machine`,
+`PUT /api/v1/setup/access`, `POST /api/v1/setup/finish`.
+
+### Comptes et sessions
+
+- Rôles communs : **Lecture** (`reader` : tableaux, journaux, schémas, Système et Mises à jour en lecture),
+  **Opérateur** (`operator` : en plus, créer, modifier et supprimer les BMC simulées, purger le cache de médias),
+  **Administrateur** (`admin` : tout, dont hyperviseurs, Accès & sécurité, Configuration, Alertes, Journaux) ;
+  chaque niveau inclut le précédent. Le rôle `viewer` des versions 0.1 et 0.2 est lu comme `reader`.
+- Compte principal (administrateur, `kbmc-admin` par défaut) et comptes locaux supplémentaires : **Accès &
+  sécurité > Comptes locaux** (identifiant, rôle, TOTP, dernière connexion ; Ajouter, Réinitialiser le TOTP,
+  Supprimer). Les comptes locaux restent toujours actifs : accès de secours.
+- Double authentification jamais imposée d'office : menu utilisateur **Mon compte > Activer la double
+  authentification** (même écran du QR code), désactivation en saisissant un code valide.
+- 5 échecs de connexion en 5 minutes depuis une adresse : refus temporaire (HTTP 429).
 - Sessions : cookie `HttpOnly`, `Secure`, `SameSite=Strict`, jeton anti-CSRF exigé sur toute écriture, durée 8 h.
-- Toute action d'administration est inscrite au journal d'audit (menu **Audit**).
+- Actions destructives (redémarrer, éteindre, installer une mise à jour) : mot de passe ou code TOTP redemandé
+  (réponse HTTP 401 `{"key": "auth.reauth"}`).
+- Menu utilisateur (en haut à droite) : **Mon compte**, **Langue**, **Thème**, **À propos**, **Déconnexion**.
+
+### Keycloak (OIDC), Active Directory (LDAPS) et jetons d'API
+
+Menu **Accès & sécurité** : carte **Méthodes d'accès** (interrupteurs Keycloak et Active Directory ; comptes locaux
+toujours actifs), puis :
+
+- **Keycloak (OIDC)** : émetteur (`https://<keycloak>/realms/<realm>`), client (`kbmc`), secret du client (jamais
+  relu : champ « inchangé »), claims des groupes (`groups`) et de l'identifiant (`preferred_username`), adresse
+  publique facultative, groupes → rôles (défauts `dl-kbmc-fc` administrateur, `dl-kbmc-rw` opérateur, `dl-kbmc-ro`
+  lecture). Client Keycloak confidentiel, flux standard, adresse de retour `https://<adresse>/auth/callback`, mapper
+  « Group Membership » vers le claim `groups`. Flux « authorization code » + PKCE (S256), `id_token` vérifié
+  (signature JWKS, audience, émetteur) ; bouton **Se connecter avec Keycloak** sur l'écran de connexion ; à la
+  déconnexion, retour par la déconnexion Keycloak. **Tester** lit la découverte OIDC.
+- **Active Directory (LDAPS)** : serveurs `ldaps://dc01.exemple.lan:636` (plusieurs, pool), base de recherche,
+  compte de liaison et son mot de passe (jamais relu), certificat de l'autorité PEM, vérification du certificat,
+  StartTLS, attribut de l'identifiant, groupes → rôles (groupes imbriqués résolus par
+  `LDAP_MATCHING_RULE_IN_CHAIN`). Connexion avec `identifiant`, `DOMAINE\identifiant` ou l'UPN ; un compte local
+  du même nom est prioritaire. **Tester** lie le compte de liaison, puis l'identifiant d'essai s'il est donné
+  (groupes et rôle obtenus).
+- **Jetons d'API** : nom, rôle, validité (jours, facultative) ; valeur `kbmc_…` affichée une seule fois, seule son
+  empreinte SHA-256 est gardée ; usage `Authorization: Bearer kbmc_…` (pas de jeton anti-CSRF) ; Révoquer.
+- **Accès SSH de maintenance** : sans objet, l'appliance n'a pas de serveur SSH de maintenance (console de la VM,
+  compte `kbmc-ops`) ; les ports 22 ouverts sont ceux des BMC simulées.
+
+Secrets (secret du client Keycloak, mot de passe de liaison AD, mot de passe SMTP, jeton GitLab des mises à jour) :
+chiffrés dans la base comme les autres secrets, exportés seulement avec une phrase de passe. Les interfaces
+iDRAC / iLO / XCC simulées gardent leurs propres comptes : ces méthodes ne concernent que l'administration de
+l'appliance.
+
+### Compte console et mot de passe oublié
+
+Le compte console **`kbmc-ops`** prend le mot de passe du compte administrateur : celui de l'OVF au premier
+démarrage, celui choisi à l'enrôlement, puis chaque nouveau mot de passe du compte principal. Il n'a le droit `sudo`
+que sur `/usr/sbin/kbmc-ctl` ; root reste verrouillé et l'appliance n'a pas de serveur SSH. Tant qu'aucun mot de
+passe n'a été donné (OVF vide, enrôlement pas encore fait), `kbmc-ops` reste verrouillé.
+
+Procédure de secours :
+
+1. Ouvrir la console de la VM, se connecter avec le compte console `kbmc-ops`.
+2. `sudo kbmc-ctl reset-admin` : supprime le mot de passe et le secret TOTP du compte administrateur, ferme les
+   sessions ouvertes, écrit un nouveau code d'enrôlement, réécrit la bannière et affiche le code ; entrée d'audit
+   `admin.reset` (acteur `console`).
+3. Ouvrir `https://<adresse>/` et reprendre « Mot de passe vide dans l'OVF ».
+
+Le service `kbmc` est arrêté pendant la réinitialisation puis relancé : les BMC simulées sont indisponibles quelques
+secondes. Autres commandes : `sudo kbmc-ctl enroll-code [--new]` (affiche ou renouvelle le code tant qu'aucun compte
+n'existe), `kbmc-ctl version`.
 
 ## 3. Déclarer le vCenter
 
@@ -268,10 +364,13 @@ Service Tag, VM liée, IP dédiée, certificat, comptes, services, port SOL), `o
   refuse un fichier qui référence une BMC ou un hyperviseur dont le secret n'est pas déjà connu). Avec une phrase de
   passe (12 caractères au moins), ils sont chiffrés dans `secrets` : scrypt (N = 2^15, r = 8, p = 1) puis
   AES-256-GCM, données associées `kbmc-config-file-1`.
-- Interface : **Fichier de configuration** → Exporter (phrase facultative), Importer → **Aperçu des différences**
-  (chemin, avant, après ; les listes à identifiant sont comparées par identifiant) → **Appliquer**. API :
-  `POST /api/config/export`, `POST /api/config/apercu`, `POST /api/config/appliquer`, `GET /api/config/schema`.
-  Chaque export et chaque application sont audités.
+- Interface : **Configuration** → Exporter (phrase facultative), Importer → **Aperçu des différences**
+  (chemin, avant, après ; les listes à identifiant sont comparées par identifiant) → **Appliquer** ; **Révisions** :
+  chaque enregistrement de la configuration (date, auteur, action) est gardé (200 dernières) et se télécharge en
+  YAML sans secrets. API : `POST /api/v1/config/export`, `GET /api/v1/config/export` (sans secrets),
+  `POST /api/v1/config/preview`, `POST /api/v1/config/apply`, `GET /api/v1/config/revisions[/<id>]`,
+  `GET /api/v1/config/schema`. Chaque export et chaque application sont audités.
+- Sections `access` (Keycloak, Active Directory), `alerts`, `syslog` et `updates` depuis la 0.3.0.
 - Clés en double refusées, règles de cohérence (identifiants, IP, VM et ports SOL uniques ; hyperviseur déclaré ;
   IP d'administration distincte des IP dédiées).
 - Contrôle hors appliance : `python3 -m kbmc check-config fichier.yaml`.
@@ -347,7 +446,7 @@ publique de chaque éditeur) ; sa traduction française, propre à kbmc, est dan
 des BMC, dictionnaire de l'administration, messages de l'appliance, libellés des schémas) ; le test
 `tests/test_i18n.py` le lance.
 
-## 13. Ce que la simulation ne fait pas (0.2.0)
+## 13. Ce que la simulation ne fait pas (0.3.0)
 
 - Mise à jour de micrologiciel : inventaire seulement (les versions se règlent dans la définition de la BMC).
 - Configuration RAID : le contrôleur et les disques de la VM sont présentés, aucun disque virtuel n'est créé.
@@ -355,7 +454,8 @@ des BMC, dictionnaire de l'administration, messages de l'appliance, libellés de
 - Réinitialisation de la BMC (`racadm racreset`, `Manager.Reset`) : journalisée, le service reste disponible.
 - Attributs BIOS autres que `BootMode` : mémorisés et rendus, sans effet sur la VM.
 - Capteurs (températures, ventilateurs, alimentations) : valeurs fixes cohérentes avec l'état d'alimentation.
-- Annuaires (AD/LDAP), SNMP, alertes, Telemetry : absents.
+- Dans les BMC simulées : annuaires (AD/LDAP), SNMP, alertes, Telemetry absents (l'administration de l'appliance,
+  elle, a Keycloak, Active Directory, alertes et syslog : sections 2 et 14).
 - iLO : console HTML5 seulement (pas de console .NET ni Java) ; *Virtual Folder* et disquette virtuelle présentés,
   non raccordables. XCC : membres `EXT2-4` et `RDOC1-2` présentés, seul `EXT1` monte une image. IMM2 : pas de
   média virtuel par Redfish (comme le matériel).
@@ -365,11 +465,46 @@ des BMC, dictionnaire de l'administration, messages de l'appliance, libellés de
 - Service : `kbmc.service` (compte système `kbmc`, capacités `CAP_NET_BIND_SERVICE`, `CAP_NET_ADMIN` pour les
   alias, `CAP_NET_RAW` pour ping / arping ; système en lecture seule sauf `/var/lib/kbmc`).
 - Réseau, nom d'hôte, fuseau et NTP de la configuration : appliqués par `kbmc-systeme.path` / `kbmc-systeme.service`
-  (root) à chaque modification.
+  (root) à chaque modification, qui réécrit aussi la bannière de la console (`/etc/issue.d/kbmc.issue`).
+- Compte console `kbmc-ops` : mot de passe déposé par le service (`/var/lib/kbmc/console.demande`, 0600) et appliqué
+  par `kbmc-console.path` / `kbmc-console.service` (root, `kbmc-ctl console-password`), qui efface le fichier.
 - État : `/var/lib/kbmc` (base SQLite, clé maîtresse `master.key` qui chiffre les secrets, certificats, clés d'hôte
-  SSH des BMC, cache de médias).
+  SSH des BMC, cache de médias, code d'enrôlement `enroll-code` tant qu'aucun compte n'existe).
 - Journal : `journalctl -u kbmc`. L'appliance n'ayant pas de SSH d'administration, un échec du premier démarrage ou
   un arrêt du service en erreur est affiché sur la console de la VM (`/etc/issue.d/`, unité `kbmc-echec.service`).
+- Actions root de l'administration (redémarrer, éteindre, relancer le service après un nouveau certificat, installer
+  une mise à jour) : demande déposée par le service (`/var/lib/kbmc/action.demande`, 0600) et exécutée par
+  `kbmc-action.path` / `kbmc-action.service` (`kbmc-ctl action`, liste fermée d'actions, demande de plus de
+  10 minutes refusée).
+
+Menus de l'administration (groupe **Administration**, ordre commun aux applis du projet) :
+
+| Menu | Contenu | Rôle |
+|---|---|---|
+| Accès & sécurité | méthodes d'accès, Keycloak, Active Directory, comptes locaux, jetons d'API (section 2) | admin |
+| Réglages | journal des requêtes non implémentées, conservation du journal des requêtes | admin |
+| Système | Machine (nom, système, version, en service depuis, charge, mémoire, heure synchronisée ou non, fuseau, NTP) ; Réglages de la machine ; Réseau (DHCP ou statique, passerelle, DNS, domaines) ; Certificat HTTPS (sujet, émetteur, validité, empreinte ; Importer PEM + clé, Régénérer l'autosigné : le service redémarre) ; Alimentation (Redémarrer, Éteindre, ré-authentification) | lecture, réglages admin |
+| Mises à jour | version installée, disponible, notes ; source : Releases GitHub (`gregoryrochevirt/kbmc`), Releases GitLab (`https://<gitlab>/api/v4/projects/<id>`, jeton facultatif), Serveur HTTP (dossier avec `latest.json`, archive, `SHA256SUMS`), Fichier déposé ; Vérifier / Appliquer | lecture, appliquer admin |
+| Configuration | export, import avec aperçu, révisions (section 8) | admin |
+| Alertes | problèmes en cours (erreurs du service des dernières 24 h, disque des médias plein à plus de 90 %) ; serveur d'envoi (Relais SMTP, Gmail, Microsoft 365, Outlook.com, avec mot de passe ou mot de passe d'application), destinataires, e-mail d'essai, rapport quotidien ou hebdomadaire ; un e-mail par nouveau problème, au plus un par heure | admin |
+| Journaux | serveur syslog distant (RFC 5424, UDP / TCP / TLS, journaux du service et entrées d'audit), message d'essai ; paquet de logs pour le support (version, machine, configuration sans secrets, journal du service, audit, requêtes non implémentées) | admin |
+| Journal d'audit | date, acteur, méthode (local, Keycloak, Active Directory, jeton, console, enrôlement), action, objet, résultat, adresse ; filtres Réussis / Échecs / Changements / Connexions ; **Vérifier la chaîne** (empreintes SHA-256 chaînées : première entrée modifiée, supprimée ou insérée) | lecture |
+| Ports, À propos | sections 10 et 11 | lecture / sans session |
+
+Mise à jour : l'archive `kbmc-<version>.tar.gz` de la release (même contenu que l'archive du code source servie par
+l'appliance) est contrôlée (empreinte `SHA256SUMS`, membres sous `kbmc-<version>/` seulement, pas de lien ni de
+`..`, version conforme au nom), puis installée par root dans `/opt/kbmc` (copie précédente dans `/opt/kbmc.prev`,
+`kbmc-ctl` et unités systemd repris de l'archive) et le service est relancé ; le résultat s'affiche dans **Dernière
+installation**. Les paquets Debian ne changent pas : une nouvelle OVA est livrée quand les notes de version le
+demandent.
+
+API commune (`/api/v1/…`, anglais) : `me`, `access` (`oidc`, `ad`, `local`, `tokens`), `auth` (`methods`, `login`,
+`totp`, `logout` ; `GET /auth/oidc` → `/auth/callback`), `system` (`host`, `network`, `tls`, `tls/selfsigned`,
+`power`), `updates` (`check`, `apply`, `source`, `upload`), `config`, `alerts` (`test`, `secret`), `logs`
+(`syslog`, `syslog/test`, `bundle`), `audit` (`verify`), `settings`, `ports`, `about`. Erreurs
+`{"detail": "<texte FR>", "key": "<clé>", "erreur": "<texte dans la langue demandée>"}`. Les chemins français de la
+0.2.0 (`/api/moi`, `/api/comptes`, `/api/connexion`, `/api/config/apercu`…) restent servis en alias pendant une
+version.
 
 ## 15. Poste de développement
 
@@ -391,3 +526,11 @@ pages et de la console). `tools/essais/appliance.py URL bmc … [SOLUTION]` cré
 d'essai : Debian netinst officielle avec un fichier preseed, installation sans question et sans miroir (paquets du
 CD), pour vérifier une installation complète par le média virtuel sans conduire l'installateur au clavier (hash du
 mot de passe root fourni par la variable `KBMC_ESSAI_ROOT_HASH`, jamais écrit dans le dépôt).
+
+`tools/essais/acces-admin.py URL <mdp-seul|totp-ovf|enrolement|pages> …` conduit l'accès administrateur et
+l'assistant « Premier démarrage » dans un navigateur sans affichage, puis capture les pages de l'administration
+commune en français / anglais, clair / sombre ; `tools/essais/socle-api.py URL UTILISATEUR MDP [--syslog H:P]
+[--smtp H:P] [--maj] [--tls]` vérifie l'API `/api/v1` d'une appliance déployée (jetons, ré-authentification, syslog,
+e-mail d'essai, paquet de support, mise à jour réelle par l'archive du code source, certificat régénéré, chaîne
+d'audit). `vm.py ecran` et `vm.py taper` lisent et pilotent la console de la VM (compte `kbmc-ops`,
+`sudo kbmc-ctl reset-admin`).

@@ -23,8 +23,8 @@ network:
   oob:
     vlan: null          # IP des BMC sur la carte d'administration ; un numéro de VLAN crée une sous-interface
 admin:
-  username: admin
-  password_hash: null   # « kbmc hash-password » ; vide : mot de passe défini à la première connexion (console)
+  username: kbmc-admin
+  password_hash: null   # « kbmc hash-password » ; vide : propriété OVF kbmc.admin_password, sinon code d'enrôlement affiché sur la console
 hypervisors:
   - id: vc1
     type: vsphere

@@ -42,9 +42,9 @@ def check_password(mdp: str, h: str | None) -> bool:
 def password_policy(mdp: str) -> str | None:
     """Mot de passe de l'administrateur de l'appliance : 12 caractères minimum."""
     if len(mdp) < 12:
-        return 'mot de passe : 12 caractères minimum'
+        return 'Mot de passe : 12 caractères minimum.'
     if len(mdp) > 256:
-        return 'mot de passe : 256 caractères maximum'
+        return 'Mot de passe : 256 caractères maximum.'
     return None
 
 
@@ -79,9 +79,25 @@ def totp_check(secret: str, code: str, derive: int = 1) -> bool:
     return any(hmac.compare_digest(totp_code(secret, t + 30 * d), code) for d in range(-derive, derive + 1))
 
 
-def totp_uri(secret: str, compte: str, emetteur: str = 'kbmc') -> str:
+def totp_uri(secret: str, compte: str, hote: str) -> str:
+    """URI otpauth commune aux appliances : otpauth://totp/kbmc (<hôte>):<compte>?secret=…&issuer=kbmc&…"""
     from urllib.parse import quote
-    return f'otpauth://totp/{quote(emetteur)}:{quote(compte)}?secret={secret}&issuer={quote(emetteur)}'
+    return (f'otpauth://totp/{quote(f"kbmc ({hote}):{compte}")}?secret={secret}&issuer=kbmc'
+            '&algorithm=SHA1&digits=6&period=30')
+
+
+def qr_svg(donnees: str) -> str:
+    """QR code SVG généré côté serveur (paquet Debian python3-qrcode) ; bibliothèque absente = erreur explicite,
+    jamais un écran sans QR code."""
+    import io
+
+    import qrcode
+    import qrcode.image.svg
+    img = qrcode.make(donnees, image_factory=qrcode.image.svg.SvgPathImage, box_size=8, border=2)
+    b = io.BytesIO()
+    img.save(b)
+    t = b.getvalue().decode()
+    return t[t.index('<svg'):]
 
 
 # --------------------------------------------------------------------------------------------- chiffrement au repos
@@ -159,3 +175,12 @@ def verifier_paire(cert_pem: str, cle_pem: str) -> None:
     pub = lambda x: x.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)  # noqa: E731
     if pub(c.public_key()) != pub(k.public_key()):
         raise ValueError('la clé privée ne correspond pas au certificat')
+
+
+def nouveau_jeton() -> str:
+    """Jeton d'API : « kbmc_ » + 40 caractères aléatoires ; seule son empreinte est gardée."""
+    return 'kbmc_' + secrets.token_urlsafe(30)
+
+
+def empreinte_jeton(valeur: str) -> str:
+    return hashlib.sha256(valeur.encode()).hexdigest()

@@ -1,10 +1,107 @@
 {
   "$defs": {
+    "Access": {
+      "additionalProperties": false,
+      "properties": {
+        "oidc": {
+          "$ref": "#/$defs/Oidc"
+        },
+        "ad": {
+          "$ref": "#/$defs/ActiveDirectory"
+        }
+      },
+      "title": "Access",
+      "type": "object"
+    },
+    "ActiveDirectory": {
+      "additionalProperties": false,
+      "description": "Active Directory en LDAPS (ou StartTLS) : compte de liaison pour chercher l'utilisateur, liaison avec son mot\nde passe, groupes imbriqués ; mot de passe de liaison dans les secrets chiffrés.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "servers": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Servers",
+          "type": "array"
+        },
+        "starttls": {
+          "default": false,
+          "title": "Starttls",
+          "type": "boolean"
+        },
+        "verify_tls": {
+          "default": true,
+          "title": "Verify Tls",
+          "type": "boolean"
+        },
+        "ca_pem": {
+          "default": "",
+          "maxLength": 20000,
+          "title": "Ca Pem",
+          "type": "string"
+        },
+        "base_dn": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Base Dn",
+          "type": "string"
+        },
+        "bind_user": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Bind User",
+          "type": "string"
+        },
+        "user_attribute": {
+          "default": "sAMAccountName",
+          "enum": [
+            "sAMAccountName",
+            "userPrincipalName",
+            "uid",
+            "mail"
+          ],
+          "title": "User Attribute",
+          "type": "string"
+        },
+        "groups_admin": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Groups Admin",
+          "type": "array"
+        },
+        "groups_operator": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Groups Operator",
+          "type": "array"
+        },
+        "groups_reader": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Groups Reader",
+          "type": "array"
+        }
+      },
+      "title": "ActiveDirectory",
+      "type": "object"
+    },
     "Admin": {
       "additionalProperties": false,
       "properties": {
         "username": {
-          "default": "admin",
+          "default": "kbmc-admin",
           "pattern": "^[a-z][a-z0-9_-]{2,31}$",
           "title": "Username",
           "type": "string"
@@ -96,6 +193,90 @@
         }
       },
       "title": "AdminNet",
+      "type": "object"
+    },
+    "Alerts": {
+      "additionalProperties": false,
+      "description": "Alertes par e-mail (SMTP avec mot de passe ; mot de passe dans les secrets chiffrés).",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "provider": {
+          "default": "relay",
+          "enum": [
+            "relay",
+            "gmail",
+            "m365",
+            "outlook"
+          ],
+          "title": "Provider",
+          "type": "string"
+        },
+        "host": {
+          "default": "",
+          "maxLength": 253,
+          "title": "Host",
+          "type": "string"
+        },
+        "port": {
+          "default": 587,
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "security": {
+          "default": "starttls",
+          "enum": [
+            "starttls",
+            "tls",
+            "none"
+          ],
+          "title": "Security",
+          "type": "string"
+        },
+        "username": {
+          "default": "",
+          "maxLength": 320,
+          "title": "Username",
+          "type": "string"
+        },
+        "sender": {
+          "default": "",
+          "maxLength": 320,
+          "title": "Sender",
+          "type": "string"
+        },
+        "recipients": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Recipients",
+          "type": "array"
+        },
+        "report": {
+          "default": "off",
+          "enum": [
+            "off",
+            "daily",
+            "weekly"
+          ],
+          "title": "Report",
+          "type": "string"
+        },
+        "report_hour": {
+          "default": 7,
+          "maximum": 23,
+          "minimum": 0,
+          "title": "Report Hour",
+          "type": "integer"
+        }
+      },
+      "title": "Alerts",
       "type": "object"
     },
     "Bmc": {
@@ -504,7 +685,7 @@
     },
     "LocalUser": {
       "additionalProperties": false,
-      "description": "Compte local supplémentaire de l'interface d'administration (le compte « admin » est toujours administrateur).",
+      "description": "Compte local supplémentaire de l'interface d'administration (le compte principal est toujours administrateur).\nRôles : reader (Lecture), operator (Opérateur : BMC simulées et médias), admin (Administrateur).",
       "properties": {
         "username": {
           "pattern": "^[a-z][a-z0-9_-]{2,31}$",
@@ -512,10 +693,11 @@
           "type": "string"
         },
         "role": {
-          "default": "viewer",
+          "default": "reader",
           "enum": [
             "admin",
-            "viewer"
+            "operator",
+            "reader"
           ],
           "title": "Role",
           "type": "string"
@@ -625,6 +807,82 @@
       "title": "Network",
       "type": "object"
     },
+    "Oidc": {
+      "additionalProperties": false,
+      "description": "Keycloak (OIDC) : flux « authorization code » + PKCE ; le secret du client est dans les secrets chiffrés.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "issuer": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Issuer",
+          "type": "string"
+        },
+        "client_id": {
+          "default": "kbmc",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Client Id",
+          "type": "string"
+        },
+        "scopes": {
+          "default": "openid profile email",
+          "maxLength": 500,
+          "title": "Scopes",
+          "type": "string"
+        },
+        "groups_claim": {
+          "default": "groups",
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Groups Claim",
+          "type": "string"
+        },
+        "username_claim": {
+          "default": "preferred_username",
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Username Claim",
+          "type": "string"
+        },
+        "public_url": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Public Url",
+          "type": "string"
+        },
+        "groups_admin": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Groups Admin",
+          "type": "array"
+        },
+        "groups_operator": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Groups Operator",
+          "type": "array"
+        },
+        "groups_reader": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Groups Reader",
+          "type": "array"
+        }
+      },
+      "title": "Oidc",
+      "type": "object"
+    },
     "OobNet": {
       "additionalProperties": false,
       "description": "Réseau hors bande des BMC : alias IP sur une carte (la carte d'administration par défaut).",
@@ -709,6 +967,48 @@
       "title": "Scope",
       "type": "object"
     },
+    "Syslog": {
+      "additionalProperties": false,
+      "description": "Envoi des journaux du service et de l'audit à un serveur syslog distant (RFC 5424).",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "host": {
+          "default": "",
+          "maxLength": 253,
+          "title": "Host",
+          "type": "string"
+        },
+        "port": {
+          "default": 514,
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "protocol": {
+          "default": "udp",
+          "enum": [
+            "udp",
+            "tcp",
+            "tls"
+          ],
+          "title": "Protocol",
+          "type": "string"
+        },
+        "ca_pem": {
+          "default": "",
+          "maxLength": 20000,
+          "title": "Ca Pem",
+          "type": "string"
+        }
+      },
+      "title": "Syslog",
+      "type": "object"
+    },
     "System": {
       "additionalProperties": false,
       "properties": {
@@ -744,6 +1044,31 @@
         }
       },
       "title": "System",
+      "type": "object"
+    },
+    "Updates": {
+      "additionalProperties": false,
+      "description": "Source des mises à jour du code de kbmc (archive kbmc-<version>.tar.gz et SHA256SUMS d'une release).",
+      "properties": {
+        "source": {
+          "default": "github",
+          "enum": [
+            "github",
+            "gitlab",
+            "http",
+            "file"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "url": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "title": "Updates",
       "type": "object"
     }
   },
@@ -790,6 +1115,9 @@
       "title": "Users",
       "type": "array"
     },
+    "access": {
+      "$ref": "#/$defs/Access"
+    },
     "hypervisors": {
       "items": {
         "$ref": "#/$defs/Hypervisor"
@@ -805,6 +1133,15 @@
       "maxItems": 256,
       "title": "Bmcs",
       "type": "array"
+    },
+    "alerts": {
+      "$ref": "#/$defs/Alerts"
+    },
+    "syslog": {
+      "$ref": "#/$defs/Syslog"
+    },
+    "updates": {
+      "$ref": "#/$defs/Updates"
     },
     "options": {
       "$ref": "#/$defs/Options"

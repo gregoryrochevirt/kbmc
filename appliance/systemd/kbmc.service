@@ -8,7 +8,7 @@ OnFailure=kbmc-echec.service
 [Service]
 User=kbmc
 Group=kbmc
-Environment=PYTHONPATH=/opt/kbmc KBMC_DATA=/var/lib/kbmc KBMC_NOVNC=/usr/share/kbmc/novnc
+Environment=PYTHONPATH=/opt/kbmc KBMC_DATA=/var/lib/kbmc KBMC_NOVNC=/usr/share/kbmc/novnc KBMC_CONSOLE_SYNC=1
 ExecStart=/usr/bin/python3 -m kbmc serve
 # 443/22/623 sur les IP dédiées ; CAP_NET_ADMIN pour poser ces IP (alias) sur la carte hors bande,
 # CAP_NET_RAW pour ping / arping (vérification qu'une IP est libre, annonce ARP gratuite)

@@ -1,9 +1,12 @@
 """Interface d'administration HTTPS de l'appliance kbmc (API JSON + page unique).
 
-Comptes locaux (admin et comptes supplémentaires « admin » ou « viewer »), second facteur TOTP, hyperviseurs,
-assistant « solution BMC → VM de l'inventaire → IP dédiée + certificat », cache de médias, journal des requêtes
-(dont les requêtes non implémentées), audit, fichier de configuration unique (export, aperçu des différences,
-application), schémas vivants.
+Règle commune d'administration des applis locales : accès par comptes locaux (secours, toujours actifs), Keycloak
+(OIDC) et Active Directory (LDAPS), jetons d'API ; rôles reader (Lecture) < operator (Opérateur) < admin
+(Administrateur) ; second facteur TOTP ; pages Accès & sécurité, Système, Mises à jour, Configuration (révisions),
+Alertes, Journaux (syslog distant, paquet de support), Journal d'audit (empreintes chaînées), Ports, À propos ; API
+/api/v1/… (anciens chemins français servis en alias). Propre à kbmc : hyperviseurs, assistant « solution BMC → VM de
+l'inventaire → IP dédiée + certificat », cache de médias, journal des requêtes (dont les non implémentées), schémas
+vivants. Les interfaces iDRAC / iLO / XCC simulées ne passent pas par ce module.
 """
 from __future__ import annotations
 
@@ -15,12 +18,13 @@ import secrets
 import socket
 import subprocess
 import time
+import types
 
 from pydantic import ValidationError
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
-from . import VERSION, configfile as cf, crypto, personas, ports, schemas, store
+from . import VERSION, acces, annuaire, configfile as cf, crypto, personas, ports, schemas, store
 from .messages import langue_requete, traduire
 from .engine import ErreurBmc, nouvelle_bmc_defaut
 from .vsphere import ErreurHyperviseur, Perimetre, Vsphere, empreinte_tls
@@ -74,9 +78,23 @@ CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script
 
 
 class Refus(Exception):
-    def __init__(self, statut: int, message: str):
+    def __init__(self, statut: int, message: str, cle: str | None = None):
         super().__init__(message)
-        self.statut, self.message = statut, message
+        self.statut, self.message, self.cle = statut, message, cle
+
+
+NIVEAU = {r: i for i, r in enumerate(cf.ROLES_ADMIN)}
+# clés des messages communs (réponse {"detail", "key"} ; l'interface traduit par la clé)
+CLES = {acces.REFUS: 'auth.refused', acces.TOTP_REQUIS: 'totp.required', acces.TOTP_FAUX: 'totp.wrong',
+        acces.TROP_ESSAIS: 'auth.too_many', acces.SESSION: 'auth.session', acces.CODE_FAUX: 'enroll.code_wrong',
+        acces.DEJA_FAIT: 'enroll.done', acces.EXPIRE: 'enroll.expired', acces.MSG_IDENTIFIANT: 'account.username',
+        acces.MDP_DIFFERENTS: 'password.mismatch', acces.MDP_ACTUEL: 'password.current'}
+REAUTH = 'Confirmer avec le mot de passe ou le code TOTP.'
+
+
+def erreur(message: str, langue: str, cle: str | None = None) -> dict:
+    t = traduire(message, langue)
+    return {'detail': message, 'key': cle or CLES.get(message, 'error'), 'erreur': t}
 
 
 def creer(app_kbmc, etat_service) -> FastAPI:
@@ -86,24 +104,24 @@ def creer(app_kbmc, etat_service) -> FastAPI:
 
     @api.exception_handler(Refus)
     async def _refus(request: Request, e: Refus):
-        return JSONResponse({'erreur': traduire(e.message, langue_requete(request))}, status_code=e.statut)
+        return JSONResponse(erreur(e.message, langue_requete(request), e.cle), status_code=e.statut)
 
     @api.exception_handler(cf.ConfigError)
     async def _cfgerr(request: Request, e: cf.ConfigError):
-        return JSONResponse({'erreur': traduire(str(e), langue_requete(request))}, status_code=400)
+        return JSONResponse(erreur(str(e), langue_requete(request)), status_code=400)
 
     @api.exception_handler(ValidationError)
     async def _validation(request: Request, e: ValidationError):
         # valeurs d'un objet de la configuration refusées par le modèle (champ absent ou mal formé) : 400, pas 500
-        return JSONResponse({'erreur': traduire(cf.errors_text(e), langue_requete(request))}, status_code=400)
+        return JSONResponse(erreur(cf.errors_text(e), langue_requete(request)), status_code=400)
 
     @api.exception_handler(ErreurHyperviseur)
     async def _hyperr(request: Request, e: ErreurHyperviseur):
-        return JSONResponse({'erreur': traduire(str(e), langue_requete(request))}, status_code=502)
+        return JSONResponse(erreur(str(e), langue_requete(request)), status_code=502)
 
     @api.exception_handler(ErreurBmc)
     async def _bmcerr(request: Request, e: ErreurBmc):
-        return JSONResponse({'erreur': traduire(e.message_source, langue_requete(request))}, status_code=e.statut)
+        return JSONResponse(erreur(e.message_source, langue_requete(request)), status_code=e.statut)
 
     @api.middleware('http')
     async def entetes(request: Request, suite):
@@ -115,18 +133,63 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         return rep
 
     # ---------------------------------------------------------------- sessions
-    def session(request: Request, role: str = 'viewer') -> dict:
-        j = request.cookies.get('kbmc_admin', '')
-        r = store.q('SELECT * FROM sessions WHERE jeton=?', (j,)) if j else []
-        if not r or time.time() - r[0]['vu'] > DUREE_SESSION:
-            raise Refus(401, 'session requise')
-        s = r[0]
-        if request.method not in ('GET', 'HEAD') and request.headers.get('x-kbmc') != s['csrf']:
-            raise Refus(403, 'jeton anti-CSRF absent ou faux')
-        if role == 'admin' and s['role'] != 'admin':
-            raise Refus(403, 'réservé aux administrateurs')
-        store.x('UPDATE sessions SET vu=? WHERE jeton=?', (time.time(), j))
+    def session(request: Request, role: str = 'reader') -> dict:
+        """Session (cookie + jeton anti-CSRF) ou jeton d'API (« Authorization: Bearer kbmc_… ») ; rôle minimum."""
+        auth = request.headers.get('authorization', '')
+        if auth.lower().startswith('bearer '):
+            s = jeton_api(auth[7:].strip())
+        else:
+            j = request.cookies.get('kbmc_admin', '')
+            r = store.q('SELECT * FROM sessions WHERE jeton=?', (j,)) if j else []
+            if not r or time.time() - r[0]['vu'] > DUREE_SESSION:
+                raise Refus(401, acces.SESSION)
+            s = r[0]
+            if request.method not in ('GET', 'HEAD') and request.headers.get('x-kbmc') != s['csrf']:
+                raise Refus(403, 'jeton anti-CSRF absent ou faux')
+            store.x('UPDATE sessions SET vu=? WHERE jeton=?', (time.time(), j))
+        store.CONTEXTE.set({'methode': s.get('methode') or 'local', 'adresse': client(request)})
+        if NIVEAU.get(s['role'], -1) < NIVEAU[role]:
+            raise Refus(403, {'admin': 'réservé aux administrateurs',
+                              'operator': 'réservé aux opérateurs et administrateurs'}.get(role, acces.SESSION))
         return s
+
+    def jeton_api(valeur: str) -> dict:
+        r = store.q('SELECT * FROM jetons WHERE empreinte=?', (crypto.empreinte_jeton(valeur),)) if valeur else []
+        if not r or (r[0]['expire'] and r[0]['expire'] < time.time()):
+            raise Refus(401, acces.SESSION)
+        store.x('UPDATE jetons SET dernier=? WHERE id=?', (time.time(), r[0]['id']))
+        return {'utilisateur': f'jeton:{r[0]["nom"]}', 'role': r[0]['role'], 'methode': 'token', 'csrf': '',
+                'jeton': None, 'cree': r[0]['cree']}
+
+    def reauth(s: dict, d: dict):
+        """Actions destructives (alimentation, mise à jour) : mot de passe ou code TOTP redemandé ; session
+        Keycloak ou jeton d'API : ouverte depuis moins de 5 minutes."""
+        c = compte(s['utilisateur']) if s.get('methode', 'local') == 'local' else None
+        mdp, code = str(d.get('mot_de_passe', '') or d.get('password', '')), str(d.get('code', '') or '')
+        if c is not None:
+            if (mdp and crypto.check_password(mdp, c['hash'])) or (code and c['totp'] and
+                                                                   crypto.totp_check(c['totp'], code)):
+                return
+        elif s.get('methode') == 'ad' and mdp:
+            try:
+                annuaire.ad_authentifier(A.config.access.ad, A.secrets.ad_bind_password, s['utilisateur'], mdp)
+                return
+            except annuaire.ErreurAcces:
+                pass
+        elif s.get('methode') == 'oidc' and time.time() - s['cree'] < 300:
+            return
+        raise Refus(401, REAUTH, 'auth.reauth')
+
+    FILTRES_AUDIT = {'ok': "resultat='ok'", 'echec': "resultat!='ok'",
+                     'changements': "action NOT IN ('auth.login', 'auth.logout', 'auth.refus')",
+                     'connexions': "action IN ('auth.login', 'auth.logout', 'auth.refus')"}
+    oidc = annuaire.Oidc()
+
+    def base_publique(request: Request) -> str:
+        u = A.config.access.oidc.public_url
+        if u:
+            return u.rstrip('/')
+        return f'https://{request.headers.get("host") or A.config.system.hostname}'
 
     def compte(nom: str):
         c = A.config
@@ -137,13 +200,48 @@ def creer(app_kbmc, etat_service) -> FastAPI:
             return {'nom': nom, 'role': u.role, 'hash': u.password_hash, 'totp': A.secrets.users_totp.get(nom)}
         return None
 
-    def code_installation() -> str:
-        f = os.path.join(A.dossier, 'setup-code')
-        if not os.path.exists(f):
-            fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, 'w') as h:
-                h.write(secrets.token_hex(4).upper() + '\n')
-        return open(f).read().strip()
+    limiteur = acces.Limiteur()
+
+    def client(request: Request) -> str:
+        return request.client.host if request.client else ''
+
+    def limite(request: Request):
+        if limiteur.bloque(client(request)):
+            raise Refus(429, acces.TROP_ESSAIS)
+
+    async def echec(request: Request, message: str, statut: int = 401, utilisateur: str = ''):
+        limiteur.echec(client(request))
+        store.audit(utilisateur[:40], 'auth.refus', '', {'motif': message}, resultat='echec',
+                    adresse=client(request), methode='local')
+        await asyncio.sleep(1)
+        raise Refus(statut, message)
+
+    def proposition_totp(utilisateur: str) -> dict:
+        """Secret TOTP proposé (QR code SVG du serveur, secret en texte, URI otpauth)."""
+        sec = crypto.totp_secret()
+        uri = crypto.totp_uri(sec, utilisateur, A.config.system.hostname)
+        return {'secret': sec, 'uri': uri, 'qr_svg': crypto.qr_svg(uri)}
+
+    def ouvrir_session(c: dict, request: Request, methode: str = 'local', reponse=None, extra=None) -> JSONResponse:
+        j, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
+        store.x('DELETE FROM sessions WHERE vu < ?', (time.time() - DUREE_SESSION,))
+        store.x('INSERT INTO sessions(jeton, utilisateur, cree, vu, role, csrf, methode) VALUES(?,?,?,?,?,?,?)',
+                (j, c['nom'], time.time(), time.time(), c['role'], csrf, methode))
+        if methode == 'local':
+            store.kv_set(f'derniere:{c["nom"]}', time.time())
+        store.audit(c['nom'], 'auth.login', '', {'role': c['role']}, methode=methode, adresse=client(request))
+        limiteur.reussite(client(request))
+        r = reponse or JSONResponse({'ok': True, 'csrf': csrf, 'role': c['role'], 'totp': bool(c.get('totp')),
+                                     **(extra or {})})
+        r.set_cookie('kbmc_admin', j, httponly=True, secure=True, samesite='strict', max_age=DUREE_SESSION)
+        return r
+
+    def attente(prefixe: str, jeton: str) -> dict:
+        """Étape en cours (enrôlement, enregistrement du TOTP à la connexion) : 15 minutes."""
+        att = store.kv_get(f'{prefixe}:{jeton}') if jeton else None
+        if not att or time.time() - att['ts'] > 900:
+            raise Refus(400, acces.EXPIRE)
+        return att
 
     async def corps(request: Request) -> dict:
         try:
@@ -155,7 +253,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         return d
 
     def enregistrer(cfg, sec, s, action, detail=None):
-        A.enregistrer(cfg, sec, f'admin:{s["utilisateur"]}', action, detail)
+        A.enregistrer(cfg, sec, s['utilisateur'], action, detail)
 
     # ---------------------------------------------------------------- page et fichiers
     @api.get('/')
@@ -177,6 +275,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
 
     # ---------------------------------------------------------------- connexion, installation
     # ---------------------------------------------------------------- À propos, licence, code source (AGPL § 13)
+    @api.get('/api/v1/about')
     @api.get('/api/apropos')
     async def apropos():
         return a_propos()
@@ -194,140 +293,230 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         return Response(donnees, media_type='application/gzip',
                         headers={'Content-Disposition': f'attachment; filename="kbmc-{VERSION}.tar.gz"'})
 
+    @api.get('/api/v1/auth/methods')
     @api.get('/api/public')
     async def public():
-        return {'version': VERSION, 'nom': A.config.system.hostname, 'langue': A.config.system.language,
-                'installation': A.config.admin.password_hash is None}
+        c = A.config
+        return {'version': VERSION, 'nom': c.system.hostname, 'langue': c.system.language,
+                'installation': c.admin.password_hash is None, 'utilisateur': c.admin.username,
+                'methodes': {'local': True, 'oidc': c.access.oidc.enabled and bool(c.access.oidc.issuer),
+                             'ad': c.access.ad.enabled}}
+
+    # Premier accès sans mot de passe dans l'OVF (règle commune des appliances) : code d'enrôlement affiché sur la
+    # console → identifiant + mot de passe + double authentification facultative (cochée d'office, QR code).
+    @api.post('/api/installation/debut')
+    async def installation_debut(request: Request):
+        if A.config.admin.password_hash is not None:
+            raise Refus(409, acces.DEJA_FAIT)
+        limite(request)
+        d = await corps(request)
+        if not acces.code_correct(d.get('code', ''), acces.code_enrolement(A.dossier)):
+            limiteur.echec(client(request))
+            await asyncio.sleep(2)
+            raise Refus(403, acces.CODE_FAUX)
+        jeton = secrets.token_urlsafe(24)
+        prop = proposition_totp(A.config.admin.username)
+        store.x("DELETE FROM kv WHERE cle LIKE 'enrolement:%'")          # une seule étape en cours
+        store.kv_set(f'enrolement:{jeton}', {'ts': time.time(), 'secret': prop['secret']})
+        return {'jeton': jeton, 'utilisateur': A.config.admin.username, **prop}
 
     @api.post('/api/installation')
     async def installation(request: Request):
-        """Premier mot de passe du compte admin ; exige le code affiché sur la console de l'appliance."""
         if A.config.admin.password_hash is not None:
-            raise Refus(409, 'déjà installée')
+            raise Refus(409, acces.DEJA_FAIT)
         d = await corps(request)
-        if not secrets.compare_digest(str(d.get('code', '')).strip().upper(), code_installation()):
-            await asyncio.sleep(2)
-            raise Refus(403, 'code d\'installation faux (affiché sur la console de l\'appliance)')
-        p = crypto.password_policy(str(d.get('mot_de_passe', '')))
+        att = attente('enrolement', str(d.get('jeton', '')))
+        nom = str(d.get('utilisateur', '')).strip()
+        if not acces.identifiant_valide(nom) or any(u.username == nom for u in A.config.users):
+            raise Refus(400, acces.MSG_IDENTIFIANT)
+        mdp = str(d.get('mot_de_passe', ''))
+        p = crypto.password_policy(mdp)
         if p:
             raise Refus(400, p)
+        if 'confirmation' in d and str(d['confirmation']) != mdp:
+            raise Refus(400, acces.MDP_DIFFERENTS)
+        avec_totp = bool(d.get('totp_active'))
+        if avec_totp and not crypto.totp_check(att['secret'], str(d.get('code_totp', ''))):
+            raise Refus(400, acces.TOTP_FAUX)
         cfg, sec = A.copie()
-        cfg.admin.password_hash = crypto.hash_password(d['mot_de_passe'])
-        A.enregistrer(cfg, sec, 'installation', 'admin.mot_de_passe.initial')
-        os.unlink(os.path.join(A.dossier, 'setup-code'))
-        return {'ok': True}
+        cfg.admin.username = nom
+        cfg.admin.password_hash = crypto.hash_password(mdp)
+        sec.admin_totp = att['secret'] if avec_totp else None
+        store.CONTEXTE.set({'methode': 'enrolement', 'adresse': client(request)})
+        A.enregistrer(cfg, sec, 'enrolement', 'account.enrol', {'compte': nom, 'totp': avec_totp})
+        store.x("DELETE FROM kv WHERE cle LIKE 'enrolement:%' OR cle IN ('totp-enrolement', 'mdp-ovf')")
+        acces.effacer_code(A.dossier)
+        acces.demander_mdp_console(A.dossier, mdp)
+        store.kv_set('assistant-fini', None)       # étapes Machine, Accès centralisé, Terminé de l'assistant
+        # session ouverte tout de suite : l'assistant continue (Machine, Accès centralisé, Terminé)
+        return ouvrir_session(compte(nom), request, extra={'utilisateur': nom})
 
+    @api.post('/api/v1/auth/login')
     @api.post('/api/connexion')
     async def connexion(request: Request):
+        limite(request)
         d = await corps(request)
-        c = compte(str(d.get('utilisateur', '')))
-        ok = c is not None and crypto.check_password(str(d.get('mot_de_passe', '')), c['hash'])
-        if ok and c['totp'] and not crypto.totp_check(c['totp'], str(d.get('totp', ''))):
+        nom = str(d.get('utilisateur', '') or d.get('username', ''))[:200]
+        mdp = str(d.get('mot_de_passe', '') or d.get('password', ''))
+        if 'totp' not in d and d.get('code'):
+            d['totp'] = d['code']
+        c = compte(nom)
+        ad = A.config.access.ad
+        if (c is None or d.get('methode') == 'ad') and ad.enabled:
+            # compte inconnu localement : Active Directory (LDAPS), rôle déduit des groupes
+            try:
+                qui, groupes = await asyncio.to_thread(annuaire.ad_authentifier, ad, A.secrets.ad_bind_password,
+                                                       nom, mdp)
+            except annuaire.ErreurAcces as e:
+                if e.statut == 401:
+                    await echec(request, acces.REFUS, utilisateur=nom)
+                raise Refus(e.statut, e.message) from None
+            role = annuaire.role_des_groupes(groupes, ad)
+            if not role:
+                await echec(request, acces.REFUS, 403, nom)
+            return ouvrir_session({'nom': qui, 'role': role, 'totp': None}, request, 'ad')
+        if c is None or not crypto.check_password(mdp, c['hash']):
+            await echec(request, acces.REFUS, utilisateur=nom)
+        if c['totp']:
             if not d.get('totp'):
-                return JSONResponse({'totp_requis': True}, status_code=401)
-            ok = False
-        if not ok:
-            store.audit(str(d.get('utilisateur', ''))[:40], 'admin.connexion.refusee',
-                        request.client.host if request.client else '')
-            await asyncio.sleep(1)
-            raise Refus(401, 'identifiants refusés')
-        j, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
-        store.x('DELETE FROM sessions WHERE vu < ?', (time.time() - DUREE_SESSION,))
-        store.x('INSERT INTO sessions(jeton, utilisateur, cree, vu, role, csrf) VALUES(?,?,?,?,?,?)',
-                (j, c['nom'], time.time(), time.time(), c['role'], csrf))
-        store.audit(c['nom'], 'admin.connexion', request.client.host if request.client else '')
-        r = JSONResponse({'ok': True, 'csrf': csrf, 'role': c['role'], 'totp': bool(c['totp'])})
-        r.set_cookie('kbmc_admin', j, httponly=True, secure=True, samesite='strict', max_age=DUREE_SESSION)
-        return r
+                return JSONResponse({'totp_requis': True, 'erreur': traduire(acces.TOTP_REQUIS, langue_requete(request))},
+                                    status_code=401)
+            if not crypto.totp_check(c['totp'], str(d.get('totp', ''))):
+                await echec(request, acces.TOTP_FAUX, utilisateur=nom)
+        elif c['role'] == 'admin' and nom == A.config.admin.username and store.kv_get('totp-enrolement') == nom:
+            # double authentification demandée au déploiement (kbmc.admin_totp) : enregistrée avant la session
+            jeton = secrets.token_urlsafe(24)
+            prop = proposition_totp(nom)
+            store.x("DELETE FROM kv WHERE cle LIKE 'totp-connexion:%'")
+            store.kv_set(f'totp-connexion:{jeton}', {'ts': time.time(), 'secret': prop['secret'], 'utilisateur': nom})
+            return JSONResponse({'totp_enrolement': True, 'jeton': jeton, **prop}, status_code=401)
+        return ouvrir_session(c, request)
 
+    @api.post('/api/v1/auth/totp')
+    @api.post('/api/connexion/totp')
+    async def connexion_totp(request: Request):
+        """Fin de la première connexion avec double authentification demandée au déploiement."""
+        limite(request)
+        d = await corps(request)
+        att = attente('totp-connexion', str(d.get('jeton', '')))
+        if not crypto.totp_check(att['secret'], str(d.get('code', ''))):
+            await echec(request, acces.TOTP_FAUX, 400, att['utilisateur'])
+        cfg, sec = A.copie()
+        if cfg.admin.username != att['utilisateur']:
+            raise Refus(400, acces.EXPIRE)
+        sec.admin_totp = att['secret']
+        store.CONTEXTE.set({'methode': 'local', 'adresse': client(request)})
+        A.enregistrer(cfg, sec, att['utilisateur'], 'account.totp_enable')
+        store.x("DELETE FROM kv WHERE cle LIKE 'totp-connexion:%' OR cle='totp-enrolement'")
+        return ouvrir_session(compte(att['utilisateur']), request)
+
+    @api.post('/api/v1/auth/logout')
     @api.post('/api/deconnexion')
     async def deconnexion(request: Request):
         s = session(request)
         store.x('DELETE FROM sessions WHERE jeton=?', (s['jeton'],))
-        r = JSONResponse({'ok': True})
+        store.audit(s['utilisateur'], 'auth.logout')
+        fin = None
+        if s.get('methode') == 'oidc':
+            fin = oidc.fin_session(A.config.access.oidc, base_publique(request))
+        r = JSONResponse({'ok': True, 'redirection': fin})
         r.delete_cookie('kbmc_admin')
         return r
 
+    @api.get('/api/v1/me')
     @api.get('/api/moi')
     async def moi(request: Request):
         s = session(request)
-        c = compte(s['utilisateur']) or {}
-        return {'utilisateur': s['utilisateur'], 'role': s['role'], 'csrf': s['csrf'], 'totp': bool(c.get('totp'))}
+        methode = s.get('methode') or 'local'
+        c = (compte(s['utilisateur']) or {}) if methode == 'local' else {}
+        principal = methode == 'local' and s['utilisateur'] == A.config.admin.username
+        return {'utilisateur': s['utilisateur'], 'role': s['role'], 'csrf': s['csrf'], 'totp': bool(c.get('totp')),
+                'methode': methode, 'local': methode == 'local',
+                'mdp_ovf': principal and bool(store.kv_get('mdp-ovf')),
+                'assistant': principal and s['role'] == 'admin' and not store.kv_get('assistant-fini')}
 
+    @api.post('/api/v1/me/password')
     @api.post('/api/moi/mot-de-passe')
     async def changer_mdp(request: Request):
         s = session(request)
         d = await corps(request)
         c = compte(s['utilisateur'])
         if not crypto.check_password(str(d.get('actuel', '')), c['hash']):
-            raise Refus(403, 'mot de passe actuel faux')
+            raise Refus(403, acces.MDP_ACTUEL)
         p = crypto.password_policy(str(d.get('nouveau', '')))
         if p:
             raise Refus(400, p)
         cfg, sec = A.copie()
         h = crypto.hash_password(d['nouveau'])
-        if s['utilisateur'] == cfg.admin.username:
+        principal = s['utilisateur'] == cfg.admin.username
+        if principal:
             cfg.admin.password_hash = h
         else:
             next(x for x in cfg.users if x.username == s['utilisateur']).password_hash = h
-        enregistrer(cfg, sec, s, 'compte.mot_de_passe')
+        enregistrer(cfg, sec, s, 'account.password')
+        if principal:
+            store.kv_set('mdp-ovf', None)
+            acces.demander_mdp_console(A.dossier, d['nouveau'])      # compte console : même mot de passe
         return {'ok': True}
 
+    @api.post('/api/v1/me/totp/start')
     @api.post('/api/moi/totp/debut')
     async def totp_debut(request: Request):
         s = session(request)
-        sec = crypto.totp_secret()
-        store.kv_set(f'totp-attente:{s["utilisateur"]}', {'secret': sec, 'ts': time.time()})
-        uri = crypto.totp_uri(sec, s['utilisateur'], f'kbmc {A.config.system.hostname}')
-        import io
+        prop = proposition_totp(s['utilisateur'])
+        store.kv_set(f'totp-attente:{s["utilisateur"]}', {'secret': prop['secret'], 'ts': time.time()})
+        return prop
 
-        import segno
-        b = io.StringIO()
-        segno.make(uri, error='m').save(b, kind='svg', scale=5, dark='#000000', light='#ffffff', xmldecl=False)
-        return {'secret': sec, 'uri': uri, 'qr_svg': b.getvalue()}
-
+    @api.post('/api/v1/me/totp/enable')
     @api.post('/api/moi/totp/confirmer')
     async def totp_confirmer(request: Request):
         s = session(request)
         d = await corps(request)
         att = store.kv_get(f'totp-attente:{s["utilisateur"]}')
         if not att or time.time() - att['ts'] > 900:
-            raise Refus(400, 'enrôlement expiré : recommencez')
+            raise Refus(400, acces.EXPIRE)
         if not crypto.totp_check(att['secret'], str(d.get('code', ''))):
-            raise Refus(400, 'code TOTP faux')
+            raise Refus(400, acces.TOTP_FAUX)
         cfg, sec = A.copie()
         if s['utilisateur'] == cfg.admin.username:
             sec.admin_totp = att['secret']
         else:
             sec.users_totp[s['utilisateur']] = att['secret']
-        enregistrer(cfg, sec, s, 'compte.totp.active')
+        enregistrer(cfg, sec, s, 'account.totp_enable')
         store.kv_set(f'totp-attente:{s["utilisateur"]}', None)
+        if s['utilisateur'] == cfg.admin.username:
+            store.kv_set('totp-enrolement', None)
         return {'ok': True}
 
+    @api.post('/api/v1/me/totp/disable')
     @api.post('/api/moi/totp/retirer')
     async def totp_retirer(request: Request):
         s = session(request)
         d = await corps(request)
         c = compte(s['utilisateur'])
         if not c['totp'] or not crypto.totp_check(c['totp'], str(d.get('code', ''))):
-            raise Refus(400, 'code TOTP faux')
+            raise Refus(400, acces.TOTP_FAUX)
         cfg, sec = A.copie()
         if s['utilisateur'] == cfg.admin.username:
             sec.admin_totp = None
         else:
             sec.users_totp.pop(s['utilisateur'], None)
-        enregistrer(cfg, sec, s, 'compte.totp.retire')
+        enregistrer(cfg, sec, s, 'account.totp_disable')
         return {'ok': True}
 
     # ---------------------------------------------------------------- comptes locaux
+    @api.get('/api/v1/access/local')
     @api.get('/api/comptes')
     async def comptes(request: Request):
         session(request, 'admin')
         c = A.config
-        return [{'utilisateur': c.admin.username, 'role': 'admin', 'principal': True, 'totp': bool(A.secrets.admin_totp)}] + \
+        return [{'utilisateur': c.admin.username, 'role': 'admin', 'principal': True, 'totp': bool(A.secrets.admin_totp),
+                 'derniere': store.kv_get(f'derniere:{c.admin.username}')}] + \
             [{'utilisateur': u.username, 'role': u.role, 'principal': False,
-              'totp': u.username in A.secrets.users_totp} for u in c.users]
+              'totp': u.username in A.secrets.users_totp, 'derniere': store.kv_get(f'derniere:{u.username}')}
+             for u in c.users]
 
+    @api.post('/api/v1/access/local')
     @api.post('/api/comptes')
     async def compte_creer(request: Request):
         s = session(request, 'admin')
@@ -335,12 +524,30 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         p = crypto.password_policy(str(d.get('mot_de_passe', '')))
         if p:
             raise Refus(400, p)
+        nom = str(d.get('utilisateur', ''))
+        if not acces.identifiant_valide(nom) or nom == A.config.admin.username or \
+                any(u.username == nom for u in A.config.users):
+            raise Refus(400, acces.MSG_IDENTIFIANT)
         cfg, sec = A.copie()
-        cfg.users.append(cf.LocalUser(username=str(d.get('utilisateur', '')), role=d.get('role', 'viewer'),
+        cfg.users.append(cf.LocalUser(username=nom, role=d.get('role', 'reader'),
                                       password_hash=crypto.hash_password(d['mot_de_passe'])))
-        enregistrer(cfg, sec, s, 'compte.cree', {'compte': d.get('utilisateur')})
+        enregistrer(cfg, sec, s, 'account.create', {'compte': nom, 'role': d.get('role', 'reader')})
         return {'ok': True}
 
+    @api.post('/api/v1/access/local/{nom}/totp/reset')
+    async def compte_totp_reset(nom: str, request: Request):
+        s = session(request, 'admin')
+        cfg, sec = A.copie()
+        if nom == cfg.admin.username:
+            sec.admin_totp = None
+        elif any(u.username == nom for u in cfg.users):
+            sec.users_totp.pop(nom, None)
+        else:
+            raise Refus(404, 'compte inconnu (le compte principal ne se supprime pas)')
+        enregistrer(cfg, sec, s, 'account.totp_reset', {'compte': nom})
+        return {'ok': True}
+
+    @api.delete('/api/v1/access/local/{nom}')
     @api.delete('/api/comptes/{nom}')
     async def compte_suppr(nom: str, request: Request):
         s = session(request, 'admin')
@@ -349,7 +556,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
             raise Refus(404, 'compte inconnu (le compte principal ne se supprime pas)')
         cfg.users = [u for u in cfg.users if u.username != nom]
         sec.users_totp.pop(nom, None)
-        enregistrer(cfg, sec, s, 'compte.supprime', {'compte': nom})
+        enregistrer(cfg, sec, s, 'account.delete', {'compte': nom})
         store.x('DELETE FROM sessions WHERE utilisateur=?', (nom,))
         return {'ok': True}
 
@@ -481,7 +688,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
 
     @api.post('/api/bmcs/verifier-ip')
     async def verifier_ip(request: Request):
-        session(request, 'admin')
+        session(request, 'operator')
         d = await corps(request)
         try:
             ip = str(ipaddress.ip_interface(str(d.get('adresse', ''))).ip)
@@ -495,7 +702,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
 
     @api.post('/api/bmcs')
     async def bmc_creer(request: Request):
-        s = session(request, 'admin')
+        s = session(request, 'operator')
         d = await corps(request)
         cfg, sec = A.copie()
         bid = str(d.get('id', ''))
@@ -548,7 +755,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
 
     @api.patch('/api/bmcs/{bid}')
     async def bmc_modifier(bid: str, request: Request):
-        s = session(request, 'admin')
+        s = session(request, 'operator')
         d = await corps(request)
         cfg, sec = A.copie()
         b = next((x for x in cfg.bmcs if x.id == bid), None)
@@ -579,7 +786,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
 
     @api.delete('/api/bmcs/{bid}')
     async def bmc_suppr(bid: str, request: Request):
-        s = session(request, 'admin')
+        s = session(request, 'operator')
         cfg, sec = A.copie()
         if not any(b.id == bid for b in cfg.bmcs):
             raise Refus(404, 'BMC inconnue')
@@ -605,11 +812,11 @@ def creer(app_kbmc, etat_service) -> FastAPI:
 
     @api.delete('/api/medias/{sha}')
     async def media_suppr(sha: str, request: Request):
-        s = session(request, 'admin')
+        s = session(request, 'operator')
         if any(sim.etat['vmedia'][k].get('sha256') == sha for sim in A.bmcs.values() for k in ('1', '2')):
             raise Refus(409, 'image connectée à une BMC : déconnectez-la d\'abord')
         A.cache.purger(sha)
-        store.audit(f'admin:{s["utilisateur"]}', 'media.purge', sha)
+        store.audit(s['utilisateur'], 'media.purge', sha)
         return {'ok': True}
 
     # ---------------------------------------------------------------- journaux
@@ -632,12 +839,23 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         return store.q('SELECT bmc, proto, methode, chemin, outil, COUNT(*) AS n, MAX(ts) AS dernier FROM requetes '
                        'WHERE implemente=0 GROUP BY bmc, proto, methode, chemin, outil ORDER BY n DESC LIMIT 500')
 
+    @api.get('/api/v1/audit')
     @api.get('/api/audit')
-    async def audit(request: Request, limite: int = 300):
+    async def audit(request: Request, limite: int = 300, filtre: str = ''):
         session(request)
-        return store.q('SELECT * FROM audit ORDER BY id DESC LIMIT ?', (max(1, min(limite, 5000)),))
+        sql, args = 'SELECT * FROM audit', []
+        if filtre in FILTRES_AUDIT:
+            sql += ' WHERE ' + FILTRES_AUDIT[filtre]
+        sql += ' ORDER BY id DESC LIMIT ?'
+        return store.q(sql, (*args, max(1, min(limite, 5000))))
+
+    @api.get('/api/v1/audit/verify')
+    async def audit_verifier(request: Request):
+        session(request)
+        return store.verifier_audit()
 
     # ---------------------------------------------------------------- fichier de configuration
+    @api.post('/api/v1/config/export')
     @api.post('/api/config/export')
     async def config_export(request: Request):
         s = session(request, 'admin')
@@ -650,7 +868,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
             if len(phrase) < 12:
                 raise Refus(400, 'phrase de passe : 12 caractères au moins')
             cfg.secrets = cf.encrypt_secrets(sec, phrase)
-        store.audit(f'admin:{s["utilisateur"]}', 'config.export', 'avec secrets' if phrase else 'sans secrets')
+        store.audit(s['utilisateur'], 'config.export', 'avec secrets' if phrase else 'sans secrets')
         texte = cf.dump_yaml(cfg)
         return Response(texte, media_type='application/yaml',
                         headers={'Content-Disposition': f'attachment; filename="kbmc-config-{cfg.system.hostname}.yaml"'})
@@ -665,6 +883,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         manque += [h.id for h in nouveau.hypervisors if not sec.hypervisor_passwords.get(h.id)]
         return nouveau, sec, manque
 
+    @api.post('/api/v1/config/preview')
     @api.post('/api/config/apercu')
     async def config_apercu(request: Request):
         session(request, 'admin')
@@ -678,6 +897,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         diff = cf.diff(actuel, prop)
         return {'differences': diff, 'sections': cf.sections_changees(diff), 'secrets_manquants': manque}
 
+    @api.post('/api/v1/config/apply')
     @api.post('/api/config/appliquer')
     async def config_appliquer(request: Request):
         s = session(request, 'admin')
@@ -692,6 +912,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         enregistrer(nouveau, sec, s, 'config.appliquee', {'sections': cf.sections_changees(diff), 'n': len(diff)})
         return {'ok': True, 'sections': cf.sections_changees(diff)}
 
+    @api.get('/api/v1/config/schema')
     @api.get('/api/config/schema')
     async def config_schema():
         return JSONResponse(cf.json_schema())
@@ -730,6 +951,7 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         svg = getattr(schemas, nom)(donnees_schema(), langue, theme or None)
         return Response(svg, media_type='image/svg+xml', headers={'Cache-Control': 'no-store'})
 
+    @api.get('/api/v1/ports')
     @api.get('/api/ports')
     async def ports_api(request: Request, langue: str = 'fr'):
         session(request)
@@ -764,6 +986,10 @@ def creer(app_kbmc, etat_service) -> FastAPI:
         return Response(ports.schema(mode, langue, theme or None), media_type='image/svg+xml',
                         headers={'Cache-Control': 'no-store'})
 
+    from . import admin_socle
+    admin_socle.ajouter(api, A, etat_service, types.SimpleNamespace(
+        session=session, corps=corps, enregistrer=enregistrer, reauth=reauth, ouvrir_session=ouvrir_session,
+        limite=limite, echec=echec, client=client, oidc=oidc, base_publique=base_publique, compte=compte))
     return api
 
 

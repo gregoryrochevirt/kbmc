@@ -6,41 +6,82 @@ import argparse
 import os
 from xml.sax.saxutils import escape
 
-PROPS = [  # clé, type, qualificatifs, mot de passe, libellé, description, catégorie
-    ('kbmc.hostname', 'string', 'MaxLen(253)', False, 'Nom d\'hôte',
-     'Nom d\'hôte de l\'appliance (FQDN conseillé ; figure dans le certificat d\'administration).', 'Réseau'),
-    ('kbmc.ip', 'string', 'MaxLen(43)', False, 'Adresse IPv4 / préfixe',
-     'Exemple : 10.0.10.20/24. Vide : DHCP.', 'Réseau'),
-    ('kbmc.gateway', 'string', 'MaxLen(39)', False, 'Passerelle', 'Passerelle par défaut (adresse statique).', 'Réseau'),
-    ('kbmc.dns', 'string', 'MaxLen(255)', False, 'Serveurs DNS', 'Adresses séparées par des virgules.', 'Réseau'),
-    ('kbmc.admin_password', 'password', 'MinLen(12)', True, 'Mot de passe du compte admin',
-     'Compte « admin » de https://<adresse>/ (12 caractères minimum). Vide : un code d\'installation est affiché '
-     'sur la console de la VM.', 'Appliance'),
-    ('kbmc.config', 'string', '', False, 'Fichier de configuration (base64)',
-     'Fichier kbmc-config (YAML ou JSON) encodé en base64, appliqué au premier démarrage.', 'Configuration'),
-    ('kbmc.config_url', 'string', 'MaxLen(2048)', False, 'URL du fichier de configuration',
-     'Adresse HTTP(S) d\'un fichier kbmc-config, téléchargé au premier démarrage.', 'Configuration'),
-    ('kbmc.passphrase', 'password', 'MaxLen(1024)', True, 'Phrase de passe des secrets',
-     'Déchiffre la section « secrets » du fichier de configuration.', 'Configuration'),
+# Règle commune des appliances du projet (propriétés de déploiement) : catégories Système,
+# Réseau, Compte administrateur, puis les propriétés propres à kbmc. Textes en français (langue de l'enveloppe) et
+# en anglais (section Strings en-US), affichés par le client vSphere selon la langue de la session.
+# clé, type OVF, qualificatifs, mot de passe, défaut, libellé, description, catégorie, libellé EN, description EN,
+# catégorie EN
+SYS, RES, ADM, CFG = ('Système', 'System'), ('Réseau', 'Network'), \
+    ('Compte administrateur', 'Administrator account'), ('Fichier de configuration', 'Configuration file')
+PROPS = [
+    ('kbmc.hostname', 'string', 'MaxLen(253)', False, '', 'Nom d\'hôte',
+     'Nom d\'hôte (FQDN conseillé) ; il figure aussi dans le certificat du serveur.', SYS,
+     'Host name', 'Host name (FQDN recommended); it is also included in the server certificate.'),
+    ('kbmc.ntp', 'string', 'MaxLen(255)', False, '', 'Serveurs NTP',
+     'Noms ou adresses séparés par des virgules.', SYS, 'NTP servers', 'Comma-separated names or addresses.'),
+    ('kbmc.ip', 'string', 'MaxLen(43)', False, '', 'Adresse IPv4 / préfixe',
+     'Exemple : 192.0.2.20/24. Vide : DHCP.', RES, 'IPv4 address / prefix', 'Example: 192.0.2.20/24. Empty: DHCP.'),
+    ('kbmc.gateway', 'string', 'MaxLen(39)', False, '', 'Passerelle', 'Passerelle par défaut (adresse statique).', RES,
+     'Gateway', 'Default gateway (static address).'),
+    ('kbmc.dns', 'string', 'MaxLen(255)', False, '', 'Serveurs DNS', 'Adresses séparées par des virgules.', RES,
+     'DNS servers', 'Comma-separated addresses.'),
+    ('kbmc.domain', 'string', 'MaxLen(253)', False, '', 'Domaine de recherche', 'Domaine DNS de recherche.', RES,
+     'Search domain', 'DNS search domain.'),
+    ('kbmc.admin_user', 'string', 'MinLen(3),MaxLen(32)', False, 'kbmc-admin', 'Identifiant administrateur',
+     'Compte de l\'interface d\'administration https://<adresse>/ : minuscules, 3 à 32 caractères, lettre en tête, '
+     'puis lettres, chiffres, « _ » ou « - ».', ADM, 'Administrator username',
+     'Account of the administration interface https://<address>/: lowercase, 3 to 32 characters, starting with a '
+     'letter, then letters, digits, "_" or "-".'),
+    ('kbmc.admin_password', 'string', 'MaxLen(200)', True, '', 'Mot de passe administrateur',
+     '12 caractères minimum. Vide : un code d\'enrôlement est affiché sur la console de la VM.', ADM,
+     'Administrator password', 'At least 12 characters. Empty: an enrolment code is shown on the VM console.'),
+    ('kbmc.admin_totp', 'boolean', '', False, 'false', 'Activer la double authentification (TOTP)',
+     'Cochée : la première connexion demande d\'enregistrer une application d\'authentification (QR code), puis '
+     'chaque connexion demande le code à 6 chiffres.', ADM, 'Enable two-factor authentication (TOTP)',
+     'Checked: the first sign-in asks to register an authenticator app (QR code), then every sign-in asks for the '
+     '6-digit code.'),
+    ('kbmc.config', 'string', '', False, '', 'Fichier de configuration (base64)',
+     'Fichier kbmc-config (YAML ou JSON) encodé en base64, appliqué au premier démarrage.', CFG,
+     'Configuration file (base64)', 'kbmc-config file (YAML or JSON), base64-encoded, applied at first boot.'),
+    ('kbmc.config_url', 'string', 'MaxLen(2048)', False, '', 'URL du fichier de configuration',
+     'Adresse HTTP(S) d\'un fichier kbmc-config, téléchargé au premier démarrage.', CFG,
+     'Configuration file URL', 'HTTP(S) address of a kbmc-config file, downloaded at first boot.'),
+    ('kbmc.passphrase', 'string', 'MaxLen(1024)', True, '', 'Phrase de passe des secrets',
+     'Déchiffre la section « secrets » du fichier de configuration.', CFG,
+     'Secrets passphrase', 'Decrypts the "secrets" section of the configuration file.'),
 ]
 
 
-def ovf(v: str, vmdk: str, taille: int, cap: int) -> str:
-    props = []
+def _msg(identifiant: str, texte: str) -> str:
+    return f' ovf:msgid="{identifiant}">{escape(texte)}'
+
+
+def proprietes() -> tuple[str, str]:
+    """Éléments Category / Property de la ProductSection (français) et messages Msg anglais (section Strings)."""
+    props, en = [], []
     cat = None
-    for cle, typ, qual, mdp, lib, desc, c in PROPS:
+    for cle, typ, qual, mdp, defaut, lib, desc, c, lib_en, desc_en in PROPS:
         if c != cat:
-            props.append(f'      <Category>{escape(c)}</Category>')
+            i = [x[7] for x in PROPS].index(c)
+            props.append(f'      <Category{_msg(f"cat.{i}", c[0])}</Category>')
+            en.append(f'    <Msg ovf:msgid="cat.{i}">{escape(c[1])}</Msg>')
             cat = c
-        t = 'string'
         q = f' ovf:qualifiers="{qual}"' if qual else ''
         pw = ' ovf:password="true"' if mdp else ''
-        props.append(f'      <Property ovf:key="{cle}" ovf:type="{t}" ovf:userConfigurable="true" ovf:value=""{q}{pw}>\n'
-                     f'        <Label>{escape(lib)}</Label>\n        <Description>{escape(desc)}</Description>\n'
+        props.append(f'      <Property ovf:key="{cle}" ovf:type="{typ}" ovf:userConfigurable="true" '
+                     f'ovf:value="{escape(defaut)}"{q}{pw}>\n'
+                     f'        <Label{_msg(cle + ".label", lib)}</Label>\n'
+                     f'        <Description{_msg(cle + ".description", desc)}</Description>\n'
                      '      </Property>')
-    p = '\n'.join(props)
+        en.append(f'    <Msg ovf:msgid="{cle}.label">{escape(lib_en)}</Msg>')
+        en.append(f'    <Msg ovf:msgid="{cle}.description">{escape(desc_en)}</Msg>')
+    return '\n'.join(props), '\n'.join(en)
+
+
+def ovf(v: str, vmdk: str, taille: int, cap: int) -> str:
+    p, chaines = proprietes()
     return f'''<?xml version="1.0" encoding="UTF-8"?>
-<Envelope xmlns="http://schemas.dmtf.org/ovf/envelope/1" xmlns:ovf="http://schemas.dmtf.org/ovf/envelope/1"
+<Envelope xml:lang="fr-FR" xmlns="http://schemas.dmtf.org/ovf/envelope/1" xmlns:ovf="http://schemas.dmtf.org/ovf/envelope/1"
  xmlns:rasd="http://schemas.dmtf.org/wbem/wscim/1/cim-schema/2/CIM_ResourceAllocationSettingData"
  xmlns:vssd="http://schemas.dmtf.org/wbem/wscim/1/cim-schema/2/CIM_VirtualSystemSettingData"
  xmlns:vmw="http://www.vmware.com/schema/ovf" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -61,7 +102,7 @@ def ovf(v: str, vmdk: str, taille: int, cap: int) -> str:
       <Vendor>kbmc</Vendor>
       <Version>{v}</Version>
       <FullVersion>{v}</FullVersion>
-      {p}
+{p}
     </ProductSection>
     <AnnotationSection ovf:required="false"><Info>Description</Info>
       <Annotation>kbmc {v} : simulateur de BMC (BMC simulées sur IP dédiées pilotant des VM). Administration : https://&lt;adresse&gt;/ ; sans lien avec les constructeurs de serveurs.</Annotation>
@@ -90,6 +131,9 @@ def ovf(v: str, vmdk: str, taille: int, cap: int) -> str:
       <vmw:Config ovf:required="false" vmw:key="tools.syncTimeWithHost" vmw:value="false"/>
     </VirtualHardwareSection>
   </VirtualSystem>
+  <Strings xml:lang="en-US">
+{chaines}
+  </Strings>
 </Envelope>
 '''
 

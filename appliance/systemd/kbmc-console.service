@@ -1,0 +1,6 @@
+[Unit]
+Description=kbmc : applique le mot de passe du compte console kbmc-ops déposé par le service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/kbmc-ctl console-password

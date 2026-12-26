@@ -1,0 +1,7 @@
+[Unit]
+Description=kbmc : exécute l'action demandée par l'administration (redémarrer, éteindre, mettre à jour)
+
+[Service]
+Type=oneshot
+Environment=KBMC_DATA=/var/lib/kbmc
+ExecStart=/usr/sbin/kbmc-ctl action

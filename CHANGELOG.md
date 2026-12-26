@@ -1,5 +1,86 @@
 # Changelog
 
+## 0.3.0 — 2026-12-26 — Administrator access and administration common to the project's apps
+
+Only the administration of the appliance changes; the simulated iDRAC, iLO and XCC / IMM2 interfaces are unchanged.
+
+### Administration common to the local apps
+
+- **Roles** `reader` (Read-only), `operator` (Operator: create, modify and delete simulated BMCs, purge the media
+  cache) and `admin` (Administrator); each includes the previous one. The former `viewer` role is read as `reader`.
+- **Access & security** page (replaces **Accounts**): sign-in methods, **Keycloak (OIDC)** (authorization code +
+  PKCE S256, `id_token` verified against the JWKS, audience and issuer; groups claim → roles, defaults
+  `dl-kbmc-fc` / `dl-kbmc-rw` / `dl-kbmc-ro`; "Sign in with Keycloak" button; Keycloak logout), **Active Directory
+  (LDAPS)** (server pool, bind account, CA certificate, StartTLS, nested groups with `LDAP_MATCHING_RULE_IN_CHAIN`,
+  test with a sample account), local accounts (always enabled: fallback; last sign-in, reset TOTP), **API tokens**
+  (`Authorization: Bearer kbmc_…`, shown once, SHA-256 hash stored, role, optional expiry, revoke). Debian packages
+  `python3-jwt` and `python3-ldap3` added to the OVA.
+- **System** page: machine (host name, system, version, uptime, load, memory, time synchronised or not, time zone,
+  NTP), machine settings, network, HTTPS certificate (import PEM certificate + key with key check, regenerate the
+  self-signed one; the service restarts), power (restart, shut down) with password or TOTP re-authentication.
+- **Updates** page: installed and available versions, release notes; sources GitHub releases, GitLab releases
+  (optional token), HTTP server (`latest.json`), uploaded file; the `kbmc-<version>.tar.gz` archive is checked
+  (`SHA256SUMS`, members, version) and installed by root (`/opt/kbmc`, previous copy in `/opt/kbmc.prev`), then the
+  service restarts. Root actions go through `/var/lib/kbmc/action.demande` and the new `kbmc-action.path` /
+  `kbmc-action.service` units (`kbmc-ctl action`, closed list).
+- **Configuration** (was "Configuration file"): revisions of every configuration change (200 kept, YAML download).
+  New configuration sections `access`, `alerts`, `syslog`, `updates`; new secrets `oidc_client_secret`,
+  `ad_bind_password`, `smtp_password`, `updates_token`.
+- **Alerts** page: current problems, SMTP relay / Gmail / Microsoft 365 / Outlook.com presets, password or app
+  password, recipients, test e-mail, one e-mail per new problem (at most one per hour), daily or weekly report.
+- **Logs** page: remote syslog (RFC 5424, UDP / TCP / TLS with CA, service logs and audit entries), test message,
+  support bundle download.
+- **Audit log** (was "Audit"): actor = account identifier (no more `admin:` prefix), method (local, Keycloak, Active
+  Directory, token, console, enrolment), result and address columns, filters (succeeded, failures, changes, sign-ins),
+  **chained SHA-256 hashes** checked by "Verify the chain" (`GET /api/v1/audit/verify`); common action names
+  `auth.login`, `auth.logout`, `auth.refus`, `account.*`, `token.*`, `access.*`, `system.*`, `update.*`, `config.*`.
+- **Settings** page for kbmc's own options (unimplemented-request log, request log retention).
+- Menus in the common order (Access & security, Settings, System, Updates, Configuration, Alerts, Logs, Audit log,
+  Ports, About at the foot) with role-based visibility; user menu (My account, Language, Theme, About, Sign out).
+- First-start wizard: steps Machine, Central access and Done after the account (also after a first sign-in with the
+  OVF password), step list on the left; common API `/api/v1/setup/*`.
+- **API `/api/v1/…`** in English for every page; the 0.2.0 French paths stay as aliases for one version. Errors carry
+  `detail` and `key` (`auth.reauth` for re-authentication).
+- Tests: `tests/test_socle.py` (roles, tokens, Keycloak against a local OIDC provider, AD sign-in, audit chain,
+  setup API, system, TLS, power, updates from an uploaded file and an HTTP server, revisions, alerts against a local
+  SMTP server, syslog UDP, support bundle).
+
+### Administrator access common to the appliances
+
+- **OVF deployment properties** follow the common rule of the project's appliances: categories System
+  (`kbmc.hostname`, new `kbmc.ntp`), Network (`kbmc.ip`, `kbmc.gateway`, `kbmc.dns`, new `kbmc.domain`) and
+  Administrator account (new `kbmc.admin_user`, default `kbmc-admin`; `kbmc.admin_password`; new `kbmc.admin_totp`,
+  boolean, unchecked by default), then Configuration file (`kbmc.config`, `kbmc.config_url`, `kbmc.passphrase`).
+  Labels and descriptions in French with an English translation (`Strings xml:lang="en-US"`), shown according to the
+  vSphere Client language. The password property no longer carries `MinLen(12)` (an empty value is allowed: enrolment
+  code); its length is checked at first boot and a rejected value is reported on the console.
+- **Default administrator account `kbmc-admin`** (was `admin`); username rule `^[a-z][a-z0-9_-]{2,31}$`, chosen at
+  deployment or in the enrolment wizard.
+- **Enrolment code** `XXXX-XXXX-XXXX-XXXX` (was an 8-digit "setup code"): enrolment code → username (prefilled) +
+  password + confirmation + "Enable two-factor authentication (TOTP)" (checked by default in the wizard, can be
+  unchecked).
+- **Optional two-factor authentication, never imposed**: with `kbmc.admin_totp` checked, the first sign-in opens the
+  "Enable two-factor authentication" screen before any session is created; without it, sign-in by password only. Still
+  available later from **My account**, and can be disabled by entering a valid code.
+- **QR code** generated server-side with the Debian package `python3-qrcode` (`SvgPathImage`, box size 8, border 2;
+  replaces `segno`), inserted without `script` / `foreignObject`, with the secret below it in groups of 4 and the
+  collapsed `otpauth://totp/kbmc (<host>):<account>?…&issuer=kbmc&algorithm=SHA1&digits=6&period=30` URI.
+- When the password comes from the OVF (readable in the VM's vApp options), the first sign-in offers to change it
+  (non-blocking).
+- 5 failed sign-ins in 5 minutes from one address: HTTP 429 for 5 minutes. API messages aligned with the common
+  wording (French source, English translation), e.g. "Invalid user name, password or code.".
+- **Console**: bilingual banner `/etc/issue.d/kbmc.issue` rewritten at every boot and after each change (version,
+  address, SHA-256 fingerprint of the administration certificate, administrator account, enrolment code while no
+  account exists, recovery procedure). New console account **`kbmc-ops`** (locked in the OVA, gets the administrator
+  password; `sudo` limited to `/usr/sbin/kbmc-ctl`; packages `sudo` and `login` added, `login` being no longer
+  essential in Debian 13) and command **`/usr/sbin/kbmc-ctl`**: `reset-admin`, `enroll-code [--new]`, `version`.
+- With DHCP, the DNS servers and search domain of the configuration are now written in the network file as well
+  (they were only written for a static address).
+- Upgrade note: an exported configuration file keeps its `admin.username`; files that omitted it now get
+  `kbmc-admin`.
+- Tests: `tests/test_acces.py` (OVF properties, first boot with and without password and TOTP, enrolment, TOTP at
+  first sign-in, rate limit, banner, `reset-admin`).
+
 ## 0.2.0 — 2026-12-25
 
 - New simulated solutions: **Dell iDRAC 8 and iDRAC 10**, **HPE iLO 5, iLO 6, iLO 7**, **Lenovo XCC, XCC2, IMM2**,

@@ -24,7 +24,7 @@ import time
 
 import uvicorn
 
-from . import admin, bmcapp, crypto, engine, ipmi, ports, sshd
+from . import admin, alertes, bmcapp, crypto, engine, ipmi, ports, sshd, store
 
 log = logging.getLogger('kbmc')
 
@@ -270,6 +270,15 @@ class Service:
                     except OSError as x:
                         self.erreur(b.id, str(x))
 
+    async def surveiller_alertes(self):
+        v = alertes.Veilleur(store)
+        while not self.arret.is_set():
+            await asyncio.sleep(60)
+            try:
+                await asyncio.to_thread(v.tick, self.app, self)
+            except alertes.ErreurEnvoi as x:
+                log.warning('alertes : %s', x)
+
     # ---------------------------------------------------------------- démarrage
     async def principal(self):
         self.boucle = asyncio.get_running_loop()
@@ -284,13 +293,22 @@ class Service:
             hote, _, p = lien.rpartition(':')
             port = int(p)
         cert, cle = self.certificat_admin()
+        # journaux : tampon (paquet de support) et syslog distant (journaux du service et entrées d'audit)
+        self.syslog = alertes.Syslog()
+        self.syslog.configurer(self.app.config.syslog)
+        self.tampon = alertes.Tampon(self.syslog)
+        logging.getLogger().addHandler(self.tampon)
+        store.AUDIT_ECOUTEURS.append(lambda r: self.syslog.envoyer(5 if r['resultat'] == 'ok' else 4, 'audit',
+                                                                   alertes.ligne_audit(r)))
+        self.app.ecouteurs.append(lambda: self.syslog.configurer(self.app.config.syslog))
         cfg = uvicorn.Config(admin.creer(self.app, self), host=hote, port=port, ssl_certfile=cert, ssl_keyfile=cle,
                              log_level='warning', access_log=False, server_header=False, proxy_headers=False)
         srv_admin = Serveur(cfg)
         if self.app.config.admin.password_hash is None:
-            log.warning('premier démarrage : code d\'installation dans %s', os.path.join(self.dossier, 'setup-code'))
+            log.warning('premier démarrage : code d\'enrôlement dans %s', os.path.join(self.dossier, 'enroll-code'))
         await self.reconcilier()
         t_alias = asyncio.create_task(self.surveiller_alias())
+        t_alertes = asyncio.create_task(self.surveiller_alertes())
         t_admin = asyncio.create_task(srv_admin.serve())
         log.info('kbmc : administration https://%s:%s/', hote, port)
         fin = asyncio.Event()
@@ -300,6 +318,7 @@ class Service:
         self.arret.set()
         srv_admin.should_exit = True
         t_alias.cancel()
+        t_alertes.cancel()
         for bid in list(self._obj):
             await self.arreter_bmc(bid, retirer_ip=True)
         await asyncio.wait_for(t_admin, 10)
@@ -316,6 +335,11 @@ class Service:
             fd = os.open(fk, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, 'w') as f:
                 f.write(cle)
+            try:    # bannière de la console réécrite par root (kbmc-systeme.path) avec l'empreinte du certificat
+                with open(os.path.join(self.dossier, 'systeme.demande'), 'w') as f:
+                    f.write(str(time.time()))
+            except OSError as x:
+                log.warning('demande de bannière : %s', x)
         return fc, fk
 
 

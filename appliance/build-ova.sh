@@ -2,8 +2,10 @@
 # Construit l'OVA de l'appliance kbmc (Debian 13 « trixie »).
 #
 # Système par mmdebstrap en mode unshare (sans root) : noyau, open-vm-tools, Python 3 et les paquets Debian du service
-# (fastapi, uvicorn, pyvmomi, cryptography, asyncssh, pyghmi, pydantic, yaml, segno, websockets), noVNC (core et
-# vendor, MPL-2.0), nftables, systemd-networkd, outils de partage (libnfs-utils, smbclient), ipmitool (diagnostic).
+# (fastapi, uvicorn, pyvmomi, cryptography, asyncssh, pyghmi, pydantic, yaml, qrcode, websockets), noVNC (core et
+# vendor, MPL-2.0), nftables, systemd-networkd, outils de partage (libnfs-utils, smbclient), ipmitool (diagnostic),
+# sudo et login (compte console kbmc-ops limité à /usr/sbin/kbmc-ctl ; login n'est plus « Essential » dans trixie :
+# sans lui, agetty ne peut pas ouvrir de session à la console).
 # Disque GPT : ESP (GRUB EFI autonome) + racine ext4 remplie par « mke2fs -d <archive> » ; VMDK streamOptimized ;
 # OVF avec propriétés de déploiement (ProductSection, transport com.vmware.guestInfo).
 #
@@ -39,17 +41,19 @@ echo "== système (mmdebstrap)"
 ROOTUUID="$(cat /proc/sys/kernel/random/uuid)"
 PAQUETS=linux-image-amd64,systemd-sysv,systemd-resolved,udev,dbus,open-vm-tools,python3,python3-fastapi,\
 python3-uvicorn,python3-websockets,python3-pyvmomi,python3-cryptography,python3-yaml,python3-pydantic,\
-python3-asyncssh,python3-pyghmi,python3-segno,ca-certificates,nftables,iproute2,iputils-ping,\
+python3-asyncssh,python3-pyghmi,python3-qrcode,python3-jwt,python3-ldap3,ca-certificates,nftables,iproute2,iputils-ping,\
 iputils-arping,novnc,libnfs-utils,smbclient,ipmitool,less,nano,e2fsprogs,initramfs-tools,zstd,passwd,\
-systemd-timesyncd,sqlite3,openssh-client
+systemd-timesyncd,sqlite3,openssh-client,sudo,login
 TMPDIR="$W" mmdebstrap --mode=unshare --variant=apt --components=main --include="$PAQUETS" \
   --customize-hook="mkdir -p \"\$1/opt/kbmc\" \"\$1/var/lib/kbmc\" \"\$1/usr/share/kbmc\"" \
   --customize-hook="copy-in $W/stage/kbmc /opt" \
-  --customize-hook="copy-in $ICI/systemd/kbmc.service $ICI/systemd/kbmc-echec.service $ICI/systemd/kbmc-firstboot.service $ICI/systemd/kbmc-systeme.path $ICI/systemd/kbmc-systeme.service /etc/systemd/system" \
+  --customize-hook="copy-in $ICI/systemd/kbmc.service $ICI/systemd/kbmc-echec.service $ICI/systemd/kbmc-firstboot.service $ICI/systemd/kbmc-systeme.path $ICI/systemd/kbmc-systeme.service $ICI/systemd/kbmc-console.path $ICI/systemd/kbmc-console.service $ICI/systemd/kbmc-action.path $ICI/systemd/kbmc-action.service /etc/systemd/system" \
+  --customize-hook="copy-in $ICI/kbmc-ctl /usr/sbin" \
   --customize-hook="copy-in $ICI/nftables.conf /etc" \
   --customize-hook="copy-in $ICI/configurer-systeme.sh /tmp" \
   --customize-hook="chroot \"\$1\" sh /tmp/configurer-systeme.sh $V $ROOTUUID" \
   --customize-hook='rm -f "$1/tmp/configurer-systeme.sh"' \
+  --customize-hook='for f in /usr/bin/login /usr/sbin/nologin /usr/bin/sudo /etc/pam.d/login; do [ -e "$1$f" ] || { echo "image : $f absent" >&2; exit 1; }; done' \
   trixie "$W/rootfs.tar" http://deb.debian.org/debian
 
 echo "== disque"

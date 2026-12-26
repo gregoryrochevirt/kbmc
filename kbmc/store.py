@@ -1,7 +1,10 @@
 """Base SQLite de l'appliance : configuration (état désiré), secrets chiffrés, état et journaux des BMC simulées,
-tâches, cache de médias, journal des requêtes, audit."""
+tâches, cache de médias, journal des requêtes, audit (empreintes chaînées), sessions, jetons d'API, révisions de la
+configuration."""
 from __future__ import annotations
 
+import contextvars
+import hashlib
 import json
 import os
 import sqlite3
@@ -28,8 +31,23 @@ CREATE TABLE IF NOT EXISTS medias(sha256 TEXT PRIMARY KEY, taille INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, acteur TEXT NOT NULL,
   action TEXT NOT NULL, cible TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS sessions(jeton TEXT PRIMARY KEY, utilisateur TEXT NOT NULL, cree REAL NOT NULL,
-  vu REAL NOT NULL, role TEXT NOT NULL DEFAULT 'viewer', csrf TEXT NOT NULL DEFAULT '');
+  vu REAL NOT NULL, role TEXT NOT NULL DEFAULT 'reader', csrf TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS jetons(id TEXT PRIMARY KEY, nom TEXT NOT NULL, role TEXT NOT NULL, empreinte TEXT NOT NULL UNIQUE,
+  cree REAL NOT NULL, cree_par TEXT NOT NULL, expire REAL, dernier REAL);
+CREATE TABLE IF NOT EXISTS revisions(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, auteur TEXT NOT NULL,
+  action TEXT NOT NULL, config TEXT NOT NULL);
 '''
+# colonnes ajoutées après la 0.2.0 (bases existantes)
+MIGRATIONS = [
+    "ALTER TABLE sessions ADD COLUMN methode TEXT NOT NULL DEFAULT 'local'",
+    "ALTER TABLE audit ADD COLUMN methode TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE audit ADD COLUMN resultat TEXT NOT NULL DEFAULT 'ok'",
+    "ALTER TABLE audit ADD COLUMN adresse TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE audit ADD COLUMN empreinte TEXT NOT NULL DEFAULT ''",
+]
+# contexte de la requête en cours, repris par audit() : méthode de connexion (local, oidc, ad, jeton, console) et
+# adresse du client
+CONTEXTE: contextvars.ContextVar[dict] = contextvars.ContextVar('kbmc_audit', default={})
 
 _local = threading.local()
 _chemin: str | None = None
@@ -43,7 +61,13 @@ def ouvrir(chemin: str):
     _local.__dict__.clear()
     c = _cnx()
     c.executescript(SCHEMA)
+    for m in MIGRATIONS:
+        try:
+            c.execute(m)
+        except sqlite3.OperationalError:
+            pass                                  # colonne déjà présente
     c.commit()
+    _chainer_anciennes()
 
 
 def _cnx() -> sqlite3.Connection:
@@ -79,9 +103,60 @@ def kv_set(cle: str, valeur):
       (cle, json.dumps(valeur)))
 
 
-def audit(acteur: str, action: str, cible: str = '', detail: dict | None = None):
-    x('INSERT INTO audit(ts, acteur, action, cible, detail) VALUES(?,?,?,?,?)',
-      (time.time(), acteur, action, cible, json.dumps(detail or {}, ensure_ascii=False)))
+CHAMPS_AUDIT = ('ts', 'acteur', 'action', 'cible', 'detail', 'methode', 'resultat', 'adresse')
+
+
+def _empreinte(prec: str, r: dict) -> str:
+    donnees = json.dumps([prec] + [r[k] for k in CHAMPS_AUDIT], ensure_ascii=False, separators=(',', ':'))
+    return hashlib.sha256(donnees.encode()).hexdigest()
+
+
+def _chainer_anciennes():
+    """Entrées écrites avant la chaîne d'empreintes (0.2.0) : chaînées une fois, dans l'ordre."""
+    with _verrou:
+        lignes = q("SELECT * FROM audit WHERE empreinte='' ORDER BY id")
+        if not lignes:
+            return
+        for r in lignes:
+            p = q('SELECT empreinte FROM audit WHERE id < ? ORDER BY id DESC LIMIT 1', (r['id'],))
+            x('UPDATE audit SET empreinte=? WHERE id=?', (_empreinte(p[0]['empreinte'] if p else '', r), r['id']))
+
+
+AUDIT_ECOUTEURS: list = []          # rappels après chaque entrée (envoi syslog)
+
+
+def audit(acteur: str, action: str, cible: str = '', detail: dict | None = None, methode: str | None = None,
+          resultat: str = 'ok', adresse: str | None = None):
+    ctx = CONTEXTE.get()
+    r = {'ts': time.time(), 'acteur': acteur, 'action': action, 'cible': cible,
+         'detail': json.dumps(detail or {}, ensure_ascii=False), 'methode': methode or ctx.get('methode', ''),
+         'resultat': resultat, 'adresse': adresse if adresse is not None else ctx.get('adresse', '')}
+    with _verrou:
+        p = q('SELECT empreinte FROM audit ORDER BY id DESC LIMIT 1')
+        r['empreinte'] = _empreinte(p[0]['empreinte'] if p else '', r)
+        x('INSERT INTO audit(ts, acteur, action, cible, detail, methode, resultat, adresse, empreinte) '
+          'VALUES(?,?,?,?,?,?,?,?,?)', tuple(r[k] for k in (*CHAMPS_AUDIT, 'empreinte')))
+    for f in list(AUDIT_ECOUTEURS):
+        try:
+            f(r)
+        except Exception:  # noqa: BLE001 — un envoi syslog en échec ne bloque pas l'audit
+            pass
+
+
+def verifier_audit() -> dict:
+    """Recalcule la chaîne d'empreintes : première entrée modifiée, supprimée ou insérée."""
+    prec, n = '', 0
+    for r in q('SELECT * FROM audit ORDER BY id'):
+        if _empreinte(prec, r) != r['empreinte']:
+            return {'ok': False, 'entrees': n, 'rupture': r['id']}
+        prec, n = r['empreinte'], n + 1
+    return {'ok': True, 'entrees': n, 'rupture': None}
+
+
+def revision(auteur: str, action: str, config: dict):
+    x('INSERT INTO revisions(ts, auteur, action, config) VALUES(?,?,?,?)',
+      (time.time(), auteur, action, json.dumps(config, ensure_ascii=False)))
+    x('DELETE FROM revisions WHERE id NOT IN (SELECT id FROM revisions ORDER BY id DESC LIMIT 200)')
 
 
 def purger(jours_requetes: int):

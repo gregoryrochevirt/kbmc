@@ -52,7 +52,7 @@ PEM_CERT = r'^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+-----END CERTIFICATE
 VM_NAME = r'^[A-Za-z0-9 _.()-]{1,80}$'
 MOID = r'^vm-[0-9]{1,10}$'
 
-SECTIONS = ('system', 'network', 'admin', 'hypervisors', 'bmcs', 'options')
+SECTIONS = ('system', 'network', 'admin', 'access', 'hypervisors', 'bmcs', 'alerts', 'syslog', 'updates', 'options')
 
 # modèles et licences proposés par solution (kbmc/personas)
 MODELES = {k: tuple(p.modeles) for k, p in personas.PERSONAS.items()}
@@ -151,16 +151,167 @@ class Network(M):
 
 
 class Admin(M):
-    username: str = Field(default='admin', pattern=ADMIN)
+    username: str = Field(default='kbmc-admin', pattern=ADMIN)
     password_hash: str | None = Field(default=None, pattern=SCRYPT_HASH)
 
 
 # --------------------------------------------------------------------------------------------- hyperviseurs
+ROLES_ADMIN = ('reader', 'operator', 'admin')       # chaque niveau inclut le précédent (règle commune des applis)
+
+
 class LocalUser(M):
-    """Compte local supplémentaire de l'interface d'administration (le compte « admin » est toujours administrateur)."""
+    """Compte local supplémentaire de l'interface d'administration (le compte principal est toujours administrateur).
+    Rôles : reader (Lecture), operator (Opérateur : BMC simulées et médias), admin (Administrateur)."""
     username: str = Field(pattern=ADMIN)
-    role: Literal['admin', 'viewer'] = 'viewer'          # viewer : consultation seule (journaux, état, schéma)
+    role: Literal['admin', 'operator', 'reader'] = 'reader'
     password_hash: str | None = Field(default=None, pattern=SCRYPT_HASH)
+
+    @field_validator('role', mode='before')
+    @classmethod
+    def _r(cls, v):
+        return 'reader' if v == 'viewer' else v              # nom des versions 0.1 et 0.2
+
+
+# --------------------------------------------------------------------------------------------- accès centralisé
+GROUPE = r'^[^\x00-\x1f]{1,256}$'
+URL_HTTP = r'^https?://[^\s/]+[^\s]*$'
+LDAP_URL = r'^ldaps?://[A-Za-z0-9.\-\[\]:]+(:[0-9]{1,5})?$'
+
+
+def _groupes(v: list[str]) -> list[str]:
+    for g in v:
+        if not re.fullmatch(GROUPE, g):
+            raise ValueError(f'nom de groupe invalide : {g}')
+    return v
+
+
+class Oidc(M):
+    """Keycloak (OIDC) : flux « authorization code » + PKCE ; le secret du client est dans les secrets chiffrés."""
+    enabled: bool = False
+    issuer: str = Field(default='', max_length=500)              # https://keycloak.exemple/realms/<realm>
+    client_id: str = Field(default='kbmc', min_length=1, max_length=200)
+    scopes: str = Field(default='openid profile email', max_length=500)
+    groups_claim: str = Field(default='groups', min_length=1, max_length=100)
+    username_claim: str = Field(default='preferred_username', min_length=1, max_length=100)
+    public_url: str = Field(default='', max_length=500)          # adresse publique (retour /auth/callback)
+    groups_admin: list[str] = Field(default_factory=lambda: ['dl-kbmc-fc'], max_length=50)
+    groups_operator: list[str] = Field(default_factory=lambda: ['dl-kbmc-rw'], max_length=50)
+    groups_reader: list[str] = Field(default_factory=lambda: ['dl-kbmc-ro'], max_length=50)
+
+    _g = field_validator('groups_admin', 'groups_operator', 'groups_reader')(classmethod(lambda cls, v: _groupes(v)))
+
+    @model_validator(mode='after')
+    def _m(self):
+        for n in ('issuer', 'public_url'):
+            if getattr(self, n) and not re.fullmatch(URL_HTTP, getattr(self, n)):
+                raise ValueError(f'Keycloak : {n} : URL http(s) attendue')
+        if self.enabled and not self.issuer:
+            raise ValueError('Keycloak : émetteur (issuer) obligatoire pour l\'activer')
+        return self
+
+
+class ActiveDirectory(M):
+    """Active Directory en LDAPS (ou StartTLS) : compte de liaison pour chercher l'utilisateur, liaison avec son mot
+    de passe, groupes imbriqués ; mot de passe de liaison dans les secrets chiffrés."""
+    enabled: bool = False
+    servers: list[str] = Field(default_factory=list, max_length=10)      # ldaps://dc01.exemple.lan:636
+    starttls: bool = False
+    verify_tls: bool = True
+    ca_pem: str = Field(default='', max_length=20000)
+    base_dn: str = Field(default='', max_length=500)
+    bind_user: str = Field(default='', max_length=500)
+    user_attribute: Literal['sAMAccountName', 'userPrincipalName', 'uid', 'mail'] = 'sAMAccountName'
+    groups_admin: list[str] = Field(default_factory=lambda: ['dl-kbmc-fc'], max_length=50)
+    groups_operator: list[str] = Field(default_factory=lambda: ['dl-kbmc-rw'], max_length=50)
+    groups_reader: list[str] = Field(default_factory=lambda: ['dl-kbmc-ro'], max_length=50)
+
+    _g = field_validator('groups_admin', 'groups_operator', 'groups_reader')(classmethod(lambda cls, v: _groupes(v)))
+
+    @field_validator('servers')
+    @classmethod
+    def _s(cls, v):
+        for u in v:
+            if not re.fullmatch(LDAP_URL, u):
+                raise ValueError(f'serveur LDAP invalide : {u} (ldaps://dc01.exemple.lan:636)')
+        return v
+
+    @model_validator(mode='after')
+    def _m(self):
+        if self.ca_pem and '-----BEGIN CERTIFICATE-----' not in self.ca_pem:
+            raise ValueError('Active Directory : certificat de l\'autorité PEM attendu')
+        if self.enabled and not (self.servers and self.base_dn and self.bind_user):
+            raise ValueError('Active Directory : serveur, base de recherche et compte de liaison obligatoires')
+        return self
+
+
+class Access(M):
+    oidc: Oidc = Field(default_factory=Oidc)
+    ad: ActiveDirectory = Field(default_factory=ActiveDirectory)
+
+
+# --------------------------------------------------------------------------------------------- alertes, journaux, MAJ
+COURRIEL = r'^[^@\s]{1,64}@[^@\s]{1,255}$'
+
+
+class Alerts(M):
+    """Alertes par e-mail (SMTP avec mot de passe ; mot de passe dans les secrets chiffrés)."""
+    enabled: bool = False
+    provider: Literal['relay', 'gmail', 'm365', 'outlook'] = 'relay'
+    host: str = Field(default='', max_length=253)
+    port: int = Field(default=587, ge=1, le=65535)
+    security: Literal['starttls', 'tls', 'none'] = 'starttls'
+    username: str = Field(default='', max_length=320)
+    sender: str = Field(default='', max_length=320)
+    recipients: list[str] = Field(default_factory=list, max_length=20)
+    report: Literal['off', 'daily', 'weekly'] = 'off'
+    report_hour: int = Field(default=7, ge=0, le=23)
+
+    @field_validator('recipients')
+    @classmethod
+    def _r(cls, v):
+        for a in v:
+            if not re.fullmatch(COURRIEL, a):
+                raise ValueError(f'adresse e-mail invalide : {a}')
+        return v
+
+    @model_validator(mode='after')
+    def _m(self):
+        if self.sender and not re.fullmatch(COURRIEL, self.sender):
+            raise ValueError(f'adresse e-mail invalide : {self.sender}')
+        if self.enabled and not (self.host and self.sender and self.recipients):
+            raise ValueError('alertes : serveur, expéditeur et destinataires obligatoires')
+        return self
+
+
+class Syslog(M):
+    """Envoi des journaux du service et de l'audit à un serveur syslog distant (RFC 5424)."""
+    enabled: bool = False
+    host: str = Field(default='', max_length=253)
+    port: int = Field(default=514, ge=1, le=65535)
+    protocol: Literal['udp', 'tcp', 'tls'] = 'udp'
+    ca_pem: str = Field(default='', max_length=20000)
+
+    @model_validator(mode='after')
+    def _m(self):
+        if self.host and not re.fullmatch(r'^[A-Za-z0-9.:-]{1,253}$', self.host):
+            raise ValueError(f'serveur syslog invalide : {self.host}')
+        if self.enabled and not self.host:
+            raise ValueError('syslog : serveur obligatoire')
+        return self
+
+
+class Updates(M):
+    """Source des mises à jour du code de kbmc (archive kbmc-<version>.tar.gz et SHA256SUMS d'une release)."""
+    source: Literal['github', 'gitlab', 'http', 'file'] = 'github'
+    url: str = Field(default='', max_length=500)     # gitlab : https://<gitlab>/api/v4/projects/<id> ; http : dossier
+
+    @model_validator(mode='after')
+    def _m(self):
+        if self.url and not re.fullmatch(URL_HTTP, self.url):
+            raise ValueError('mises à jour : URL http(s) attendue')
+        if self.source in ('gitlab', 'http') and not self.url:
+            raise ValueError('mises à jour : URL obligatoire pour cette source')
+        return self
 
 
 class Scope(M):
@@ -314,6 +465,10 @@ class Secrets(M):
     hypervisor_passwords: dict[str, str] = Field(default_factory=dict)
     bmc_passwords: dict[str, dict[str, str]] = Field(default_factory=dict)   # bmc → compte → mot de passe
     bmc_keys: dict[str, str] = Field(default_factory=dict)                   # bmc → clé privée PEM
+    oidc_client_secret: str | None = Field(default=None, max_length=500)
+    ad_bind_password: str | None = Field(default=None, max_length=500)
+    smtp_password: str | None = Field(default=None, max_length=500)
+    updates_token: str | None = Field(default=None, max_length=500)          # jeton GitLab (lecture des releases)
 
     @field_validator('hypervisor_passwords')
     @classmethod
@@ -368,8 +523,12 @@ class KbmcConfig(M):
     network: Network = Field(default_factory=Network)
     admin: Admin = Field(default_factory=Admin)
     users: list[LocalUser] = Field(default_factory=list, max_length=32)
+    access: Access = Field(default_factory=Access)
     hypervisors: list[Hypervisor] = Field(default_factory=list, max_length=32)
     bmcs: list[Bmc] = Field(default_factory=list, max_length=256)
+    alerts: Alerts = Field(default_factory=Alerts)
+    syslog: Syslog = Field(default_factory=Syslog)
+    updates: Updates = Field(default_factory=Updates)
     options: Options = Field(default_factory=Options)
     secrets: EncryptedSecrets | None = None
 

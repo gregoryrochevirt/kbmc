@@ -86,7 +86,22 @@ label { display: block; font-size: 13px; color: var(--doux); margin: 10px 0 4px;
 .connexion .carte { padding: 26px; }
 .connexion h1 { margin-bottom: 4px; }
 .connexion input { width: 100%; }
-.connexion .sous-titre { color: var(--doux); margin-bottom: 18px; }
+.connexion .sous-titre { color: var(--doux); }
+.connexion .carte-entete { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.connexion .carte-entete .logo { width: 40px; height: 40px; }
+.connexion .carte-entete .prefs-carte { margin-left: auto; }
+.connexion .aide { color: var(--doux); font-size: 12.5px; margin: 4px 0 8px; }
+.connexion .secours { margin-top: 18px; border-top: 1px solid var(--ligne); padding-top: 10px; }
+.connexion label.case { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
+.connexion label.case input { width: auto; min-width: 0; flex: 0 0 auto; margin: 0; padding: 0; }
+.connexion label.case { color: var(--texte); font-size: 13.5px; }
+.qr-bloc { margin: 12px 0; }
+.qr-bloc .qr svg { display: block; width: 200px; height: 200px; }
+.qr-secret { display: block; font-size: 14px; letter-spacing: .04em; margin: 4px 0; }
+.qr-bloc details { margin-top: 6px; font-size: 12.5px; }
+.qr-bloc summary { cursor: pointer; color: var(--acc); }
+#info:empty, #err:empty { display: none; }
+#info, #err { margin-top: 10px; }
 .attente { color: var(--doux); font-style: italic; }
 .mono { font-family: "DejaVu Sans Mono", monospace; font-size: 12px; word-break: break-all; }
 .barre-prog { height: 8px; background: var(--ligne); border-radius: 4px; overflow: hidden; margin-top: 6px; }
@@ -141,3 +156,33 @@ main.seul { margin: 0 auto; max-width: 900px; }
 :lang(fr) .ap-slogan q { quotes: "\00AB\00A0" "\00A0\00BB"; }
 .ap-slogan span { display: block; margin-top: 4px; font-size: 13px; color: var(--doux); }
 .ap-aide { color: var(--doux); font-size: 12.5px; margin-top: 4px; }
+/* administration commune : menu utilisateur, assistant, ré-authentification */
+.menu-util { position: relative; }
+.menu-util summary { cursor: pointer; list-style: none; padding: 6px 10px; border: 1px solid #5d7480; border-radius: 4px; }
+.menu-util summary::-webkit-details-marker { display: none; }
+.menu-util .menu-corps { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 230px; background: var(--carte);
+  color: var(--texte); border: 1px solid var(--bord); border-radius: 4px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+  box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.menu-util .menu-corps a { color: var(--texte); text-decoration: none; padding: 4px 0; }
+.menu-util .menu-corps a:hover { color: var(--acc); }
+.menu-util .menu-corps select { min-width: 0; width: 100%; }
+.menu-util .menu-corps label { font-size: 12px; margin: 4px 0 0; }
+.menu-util .menu-corps button { margin-top: 6px; }
+.cote nav .pied-menu { margin-top: 18px; border-top: 1px solid rgba(255,255,255,.12); }
+.connexion.large { max-width: 760px; }
+.assistant-corps { min-width: 0; }
+.assistant-corps input { min-width: 0; box-sizing: border-box; }
+.assistant { display: grid; grid-template-columns: 190px 1fr; gap: 22px; }
+.frise { list-style: none; counter-reset: etape; padding: 0; margin: 0; border-right: 1px solid var(--ligne); }
+.frise li { counter-increment: etape; padding: 8px 10px 8px 0; color: var(--texte-2, var(--texte)); opacity: .75; font-size: 13.5px; }
+.frise li::before { content: counter(etape) ". "; }
+.frise li.actif { opacity: 1; font-weight: 600; color: var(--acc); }
+@media (max-width: 720px) { .assistant { grid-template-columns: 1fr; } .frise { border-right: 0; border-bottom: 1px solid var(--ligne); } }
+.connexion .ou { text-align: center; margin: 12px 0 8px; opacity: .8; font-size: 13px; }
+a.bouton.large { display: block; text-align: center; }
+textarea.config.court { min-height: 90px; }
+dialog.reauth { border: 1px solid var(--bord); border-radius: 4px; background: var(--carte); color: var(--texte); padding: 20px; min-width: 340px; }
+dialog.reauth::backdrop { background: rgba(0,0,0,.45); }
+label.case { display: flex; gap: 8px; align-items: center; margin: 10px 0 4px; color: var(--texte); font-size: 13.5px; }
+label.case input { width: auto; min-width: 0; flex: 0 0 auto; margin: 0; padding: 0; }
+table.cv label.case { margin: 0; }

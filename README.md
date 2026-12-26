@@ -8,7 +8,7 @@ virtual media actually mounted on the VM's CD drive, HTML5 console of the VM scr
 Typical uses: training, and testing deployment tooling (OS installation through virtual media, Ansible, Redfish
 scripts, vendor command-line tools) without hardware.
 
-**Status: 0.2.0.** Nine simulated solutions on **VMware vSphere** VMs: **Dell iDRAC 8 / 9 / 10, HPE iLO 5 / 6 / 7,
+**Status: 0.3.0.** Nine simulated solutions on **VMware vSphere** VMs: **Dell iDRAC 8 / 9 / 10, HPE iLO 5 / 6 / 7,
 Lenovo XCC / XCC2 / IMM2**–compatible. The study lists the hypervisors planned next (Proxmox VE, KVM/libvirt,
 XCP-ng, Hyper-V).
 
@@ -28,7 +28,7 @@ describe compatibility only; the reproduced interfaces carry a permanent "kbmc s
 | ![Ports](docs/screenshots/admin-ports-dark-en.png) | ![About](docs/screenshots/admin-about-light-fr.png) |
 | **Ports**: firewall ports of the appliance and live listing of the listening sockets. | **About** (French UI): version, authors, licence and source code archive. |
 
-## What a simulated BMC offers (0.2.0)
+## What a simulated BMC offers (0.3.0)
 
 | Family | Web interface (HTTPS 443) | Redfish (HTTPS 443) | SSH (22) | IPMI over LAN (623/udp) |
 |---|---|---|---|---|
@@ -54,7 +54,36 @@ coverage needed by a tool can be measured.
   dark** themes (system theme followed live, no flash), with remembered Auto / Light / Dark and FR / EN selectors.
   Redfish, racadm and IPMI answers stay in English, as on the hardware. `tools/i18n-check.py` checks that no
   displayed text is left untranslated.
-- Local accounts with optional TOTP second factor.
+- **Administrator access** (common to the project's appliances): OVF deployment properties grouped as System
+  (host name, NTP), Network (IPv4 address / prefix, gateway, DNS, search domain) and Administrator account
+  (username, default `kbmc-admin`; password; "Enable two-factor authentication (TOTP)", **unchecked by default**),
+  labels in French and English. Password left empty: an enrolment code `XXXX-XXXX-XXXX-XXXX` is shown on the VM
+  console and the first page creates the account. Two-factor authentication is optional: when enabled (OVF
+  property, first-account wizard or profile), the first sign-in shows a server-generated QR code with the secret
+  below it; 5 failed sign-ins in 5 minutes from one address are refused for 5 minutes. First-start wizard with the
+  common steps: enrolment code, administrator account, two-factor authentication, Machine (host name, time zone,
+  NTP), Central access (Keycloak, Active Directory), Done.
+- **Administration common to the project's local apps** (only the appliance administration; the simulated
+  iDRAC / iLO / XCC interfaces keep their own accounts): sign-in with local accounts (always enabled, fallback),
+  **Keycloak (OIDC**, authorization code + PKCE, `id_token` checked against the JWKS, groups → roles, defaults
+  `dl-kbmc-fc` / `dl-kbmc-rw` / `dl-kbmc-ro`) and **Active Directory (LDAPS**, bind account, nested groups);
+  roles **reader**, **operator** (simulated BMCs and media), **admin**; **API tokens** (shown once, only the hash is
+  kept). Menus in the common order: Access & security, Settings, System (machine, host name / time zone / NTP,
+  network, HTTPS certificate import or regeneration, restart / shut down with re-authentication), Updates (GitHub or
+  GitLab releases, HTTP server, uploaded file; checked `SHA256SUMS`), Configuration (export, preview, apply,
+  revisions), Alerts (SMTP relay, Gmail, Microsoft 365, Outlook.com; test e-mail, current problems, scheduled
+  report), Logs (remote syslog RFC 5424 over UDP / TCP / TLS, support bundle), Audit log (method, result, address,
+  filters, **chained SHA-256 hashes** with a "Verify the chain" button), Ports, About; user menu with My account,
+  Language, Theme, About, Sign out. API under `/api/v1/…` (0.2.0 French paths kept as aliases for one version).
+- **Console and recovery**: bilingual console banner (address, certificate fingerprint, administrator account,
+  enrolment code, recovery procedure). The console account `kbmc-ops` gets the administrator password (OVF, then
+  enrolment and password changes) and may only run `sudo /usr/sbin/kbmc-ctl`; root stays locked, no SSH server.
+  Forgotten password:
+  1. Open the VM console and sign in with the console account `kbmc-ops`.
+  2. Run `sudo kbmc-ctl reset-admin`: it removes the administrator password and TOTP secret, closes open sessions,
+     writes a new enrolment code, rewrites the banner and prints the code (audit entry `admin.reset`, actor
+     `console`).
+  3. Open `https://<address>/` and create the account again with the enrolment code.
 - vCenter declaration with pinned TLS fingerprint and a mandatory **scope** (VM name prefix, hosts, datacenters):
   kbmc never touches a VM outside it.
 - Wizard: BMC solution → VM from the inventory → dedicated IP (free-address check) + certificate (self-signed or
@@ -99,7 +128,7 @@ python3 tools/config-schema.py            # regenerate docs/kbmc-config.schema.j
 python3 tools/docs/schemas.py             # regenerate docs/schemas/*.svg and docs/kbmc-schemas.html
 python3 tools/docs/ports.py               # regenerate docs/ports.md, docs/ports.html and docs/schemas/ports-*.svg
 python3 tools/i18n-check.py               # untranslated text in the web interfaces and appliance messages
-appliance/build-ova.sh 0.2.0              # dist/kbmc-0.2.0.ova (mmdebstrap, no root needed)
+appliance/build-ova.sh 0.3.0              # dist/kbmc-0.3.0.ova (mmdebstrap, no root needed)
 ```
 
 ## Authors

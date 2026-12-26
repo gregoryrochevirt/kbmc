@@ -3,11 +3,17 @@
 
 Garde-fou : noms commençant par KBMC_ESSAI_PREFIXE seulement, sur l'hôte KBMC_ESSAI_HOTE seulement. Identifiants
 vCenter et périmètre lus dans l'environnement (KBMC_VC_HOST, KBMC_VC_USER, KBMC_VC_PASSWORD, KBMC_ESSAI_HOTE,
-KBMC_ESSAI_DATASTORE, KBMC_ESSAI_RESEAU, KBMC_ESSAI_PREFIXE ; fichier .local/vc.env, non versionné).
+KBMC_ESSAI_DATASTORE, KBMC_ESSAI_RESEAU, KBMC_ESSAI_PREFIXE, KBMC_ESSAI_DOSSIER ; fichier .local/vc.env, non
+versionné). Les VM créées ou déployées sont rangées dans le dossier de VM KBMC_ESSAI_DOSSIER (chemin sous le dossier
+racine des VM du centre de données, ex. « tests/kbmc » ; vide : dossier racine).
 
   vm.py creer <nom> [--cpu 2] [--ram 4096] [--disque 40] [--firmware efi|bios] [--invite debian12_64Guest]
   vm.py etat <nom> | eteindre <nom> | allumer <nom> | supprimer <nom> | lister
   vm.py deployer-ova <fichier.ova> <nom> [--prop cle=valeur ...]   (propriétés OVF kbmc.*, VM allumée ensuite)
+  vm.py ecran <nom> <fichier.png>          capture de la console de la VM (CreateScreenshot, fichier effacé ensuite)
+  vm.py taper <nom> <texte> [--entree]     frappe au clavier de la console (disposition US : lettres, chiffres,
+                                           espace et - _ . / : @ =), Entrée en fin si --entree ; login vide la
+                                           frappe anticipée : taper le mot de passe une fois « Password: » affiché
 """
 import argparse
 import os
@@ -16,6 +22,7 @@ import sys
 import tarfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 from pyVim.connect import SmartConnect
@@ -26,6 +33,16 @@ HOTE = os.environ.get('KBMC_ESSAI_HOTE', '')                 # hôte ESXi (nom d
 DS = os.environ.get('KBMC_ESSAI_DATASTORE', '')               # datastore des VM de test
 RESEAU = os.environ.get('KBMC_ESSAI_RESEAU', 'VM Network')    # groupe de ports
 PREFIXE = os.environ.get('KBMC_ESSAI_PREFIXE', 'kbmc-essai-')  # seules VM que l'outil touche
+DOSSIER = os.environ.get('KBMC_ESSAI_DOSSIER', '')            # dossier de VM des essais (chemin relatif)
+
+
+def dossier_vm(dc):
+    f = dc.vmFolder
+    for n in [x for x in DOSSIER.split('/') if x]:
+        f = next((x for x in f.childEntity if isinstance(x, vim.Folder) and x.name == n), None)
+        if f is None:
+            sys.exit(f'dossier de VM {DOSSIER} introuvable dans {dc.name}')
+    return f
 
 
 def connecter():
@@ -87,7 +104,7 @@ def creer(c, a):
                              nestedHVEnabled=a.hv, annotation='Lab kbmc : serveur piloté par une BMC simulée')
     if a.firmware == 'efi':
         spec.bootOptions = vim.vm.BootOptions(efiSecureBootEnabled=False)
-    WaitForTask(dc.vmFolder.CreateVM_Task(config=spec, pool=h.parent.resourcePool, host=h))
+    WaitForTask(dossier_vm(dc).CreateVM_Task(config=spec, pool=h.parent.resourcePool, host=h))
     v = trouver(c, a.nom)
     print(v._moId, v.name, v.config.uuid)
 
@@ -106,7 +123,9 @@ def deployer_ova(c, a):
     tar = tarfile.open(a.ova)
     ovf_nom = next(m.name for m in tar.getmembers() if m.name.endswith('.ovf'))
     descr = tar.extractfile(ovf_nom).read().decode()
-    props = [vim.KeyValue(key=k, value=v) for k, v in (x.split('=', 1) for x in a.prop)]
+    # booléens : vCenter n'accepte que « True » / « False » dans propertyMapping
+    props = [vim.KeyValue(key=k, value={'true': 'True', 'false': 'False'}.get(v.lower(), v))
+             for k, v in (x.split('=', 1) for x in a.prop)]
     params = vim.OvfManager.CreateImportSpecParams(
         entityName=a.nom, diskProvisioning='thin', propertyMapping=props,
         networkMapping=[vim.OvfManager.NetworkMapping(name='VM Network', network=net)])
@@ -114,7 +133,7 @@ def deployer_ova(c, a):
     r = om.CreateImportSpec(descr, h.parent.resourcePool, ds, params)
     if r.error:
         sys.exit('; '.join(e.localizedMessage for e in r.error))
-    lease = h.parent.resourcePool.ImportVApp(r.importSpec, dc.vmFolder, h)
+    lease = h.parent.resourcePool.ImportVApp(r.importSpec, dossier_vm(dc), h)
     while lease.state == vim.HttpNfcLease.State.initializing:
         time.sleep(1)
     if lease.state != vim.HttpNfcLease.State.ready:
@@ -146,6 +165,45 @@ def deployer_ova(c, a):
     print(v._moId, v.name, 'allumée')
 
 
+def ecran(c, v, fichier):
+    t = v.CreateScreenshot_Task()
+    WaitForTask(t)
+    chemin = t.info.result                              # « [datastore] dossier/fichier.png »
+    ds, rel = chemin[1:].split('] ', 1)
+    dc = v.parent
+    while not isinstance(dc, vim.Datacenter):
+        dc = dc.parent
+    url = (f'https://{os.environ["KBMC_VC_HOST"]}/folder/{urllib.parse.quote(rel)}?'
+           + urllib.parse.urlencode({'dcPath': dc.name, 'dsName': ds}))
+    req = urllib.request.Request(url, headers={'Cookie': SESSION[0]._stub.cookie})
+    with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=60) as r, \
+            open(fichier, 'wb') as f:
+        f.write(r.read())
+    WaitForTask(c.fileManager.DeleteDatastoreFile_Task(name=chemin, datacenter=dc))
+    print(fichier)
+
+
+HID = {**{x: 0x04 + i for i, x in enumerate('abcdefghijklmnopqrstuvwxyz')},
+       **{x: 0x1e + i for i, x in enumerate('123456789')}, '0': 0x27, '\n': 0x28, ' ': 0x2c, '-': 0x2d, '=': 0x2e,
+       ';': 0x33, '.': 0x37, '/': 0x38, '2': 0x1f}
+MAJ = {'_': '-', ':': ';', '@': '2'}
+
+
+def taper(v, texte):
+    touches = []
+    for x in texte:
+        shift = x.isupper() or x in MAJ
+        base = MAJ.get(x, x.lower())
+        if base not in HID:
+            sys.exit(f'caractère non pris en charge : {x!r}')
+        mod = vim.UsbScanCodeSpecModifierType(leftShift=True) if shift else None
+        touches.append(vim.UsbScanCodeSpecKeyEvent(usbHidCode=(HID[base] << 16) | 7, modifiers=mod))
+    print(v.PutUsbScanCodes(vim.UsbScanCodeSpec(keyEvents=touches)), 'touche(s)')
+
+
+SESSION = []
+
+
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest='cmd', required=True)
@@ -163,9 +221,17 @@ def main():
     d.add_argument('--prop', action='append', default=[])
     for n in ('etat', 'eteindre', 'allumer', 'supprimer'):
         s.add_parser(n).add_argument('nom')
+    e = s.add_parser('ecran')
+    e.add_argument('nom')
+    e.add_argument('fichier')
+    t = s.add_parser('taper')
+    t.add_argument('nom')
+    t.add_argument('texte')
+    t.add_argument('--entree', action='store_true')
     s.add_parser('lister')
     a = p.parse_args()
-    c = connecter().content
+    SESSION.append(connecter())
+    c = SESSION[0].content
     if a.cmd == 'creer':
         return creer(c, a)
     if a.cmd == 'deployer-ova':
@@ -179,6 +245,10 @@ def main():
     v = trouver(c, a.nom)
     if v is None:
         sys.exit('introuvable')
+    if a.cmd == 'ecran':
+        return ecran(c, v, a.fichier)
+    if a.cmd == 'taper':
+        return taper(v, a.texte + ('\n' if a.entree else ''))
     if a.cmd == 'etat':
         print(v.name, v.runtime.powerState, v.config.firmware, [d.deviceInfo.label for d in v.config.hardware.device])
     elif a.cmd == 'eteindre':

@@ -1,0 +1,8 @@
+[Unit]
+Description=kbmc : demande d'action root de l'administration (alimentation, mise à jour)
+
+[Path]
+PathExists=/var/lib/kbmc/action.demande
+
+[Install]
+WantedBy=multi-user.target

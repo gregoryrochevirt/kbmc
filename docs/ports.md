@@ -40,6 +40,11 @@ Trait plein : TCP ; tirets : UDP. Chaque flèche va de l'initiateur de la connex
 | Appliance | Serveur DHCP | 67 → 68 | UDP | sortant | Adresse d'administration par DHCP (au premier démarrage) | facultatif | non | désactivé par une adresse statique (network.admin de kbmc-config) |
 | Appliance | Serveurs DNS | 53 | TCP+UDP | sortant | Résolution des noms (vCenter, hôtes ESXi, serveurs d'images) | facultatif | non | network.admin.dns de kbmc-config |
 | Appliance | Serveurs NTP | 123 | UDP | sortant | Heure du système (systemd-timesyncd) | facultatif | non | system.ntp de kbmc-config |
+| Appliance | Keycloak | 443 | TCP | sortant | Connexion Keycloak (OIDC) : découverte, clés JWKS, échange du code | facultatif | oui (TLS) | access.oidc.issuer de kbmc-config (Accès & sécurité) |
+| Appliance | Contrôleurs Active Directory | 636 (389 StartTLS) | TCP | sortant | Connexion Active Directory (LDAPS) | facultatif | oui (TLS) | access.ad.servers de kbmc-config (Accès & sécurité) |
+| Appliance | Serveur SMTP | 587, 465, 25 | TCP | sortant | Alertes par e-mail | facultatif | STARTTLS / TLS (au choix) | alerts.host / alerts.port de kbmc-config (Alertes) |
+| Appliance | Serveur syslog | 514 (6514 TLS) | TCP+UDP | sortant | Journaux du service et audit (RFC 5424) | facultatif | TLS (au choix) | syslog.host / syslog.port de kbmc-config (Journaux) |
+| Appliance | Source des mises à jour (GitHub, GitLab, HTTP) | 443 (80) | TCP | sortant | Vérification et téléchargement des mises à jour | facultatif | oui (HTTPS ; archive contrôlée par SHA256SUMS) | updates.source / updates.url de kbmc-config (Mises à jour) |
 
 **Ports de développement (poste de développement seulement, jamais dans l'OVA)**
 
@@ -104,6 +109,9 @@ table inet kbmc {
 | Appliance | Serveurs d'images | 80, 443, 445, 2049, 111 | TCP | autoriser (selon le protocole) |
 | Appliance | Serveurs d'images | 111 | UDP | autoriser (NFSv3) |
 | Appliance | DNS / NTP | 53 / 123 | TCP+UDP / UDP | autoriser |
+| Appliance | Keycloak, contrôleurs AD | 443, 636 | TCP | autoriser (accès centralisé, facultatif) |
+| Appliance | Serveur SMTP, serveur syslog | 587 / 514 | TCP / UDP | autoriser (alertes, journaux, facultatif) |
+| Appliance | Source des mises à jour | 443 | TCP | autoriser (mises à jour, facultatif) |
 | toute source | toute destination | tout | tout | refuser |
 
 

@@ -5,6 +5,7 @@
   python3 -m kbmc hash-password               empreinte scrypt d'un mot de passe (champ admin.password_hash)
   python3 -m kbmc check-config FICHIER        valide un fichier de configuration (format kbmc-config)
   python3 -m kbmc schema                      schéma JSON du fichier de configuration
+  python3 -m kbmc ctl …                       commandes de console (installées dans l'appliance : /usr/sbin/kbmc-ctl)
 """
 import getpass
 import json
@@ -38,6 +39,9 @@ def main(argv=None):
         except (OSError, cf.ConfigError) as e:
             sys.exit(f'invalide : {e}')
         print(f'valide : {len(c.hypervisors)} hyperviseur(s), {len(c.bmcs)} BMC simulée(s)')
+    elif cmd == 'ctl':
+        from .ctl import main as ctl
+        sys.exit(ctl(a[1:]))
     elif cmd == 'schema':
         from . import configfile as cf
         print(json.dumps(cf.json_schema(), indent=2, ensure_ascii=False))
